@@ -169,6 +169,8 @@ ul.flist li.flist-empty{color:var(--dim);font-style:italic;}
 .metric .bar i{position:absolute;inset:0 auto 0 0;}
 .metric .val{font-family:'IBM Plex Mono',monospace;font-size:var(--fs-2);color:var(--muted);margin-top:4px;}
 .note-txt{font-size:var(--fs-3);line-height:1.7;color:var(--muted);margin-top:9px;}
+.ext-list{margin:8px 0 8px 18px;}
+.ext-list b{color:var(--ink);}
 .clim-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px;margin-top:11px;}
 .cl{background:rgba(133,178,224,0.06);border:1px solid var(--line);border-radius:6px;padding:8px 10px;}
 .cl .ck{font-size:var(--fs-1);color:var(--dim);letter-spacing:0.02em;}

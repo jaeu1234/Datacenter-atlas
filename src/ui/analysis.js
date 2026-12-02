@@ -581,8 +581,12 @@ function renderSources(){
   $('srcList').innerHTML=`<table><thead><tr><th>항목</th><th style="text-align:left">출처</th>
     <th>단위</th><th>구분</th></tr></thead><tbody>
     ${FACTORS.map(f=>`<tr><td>${f.label}</td>
-      <td style="text-align:left"><a href="${SOURCES[f.key].u}" target="_blank" rel="noopener"
-        style="color:var(--accent);text-decoration:none">${SOURCES[f.key].n}</a>
+      <td style="text-align:left">${(()=>{ const src=SOURCES[f.key];
+        // https 주소만 링크로 만든다. 주소가 없는 항목(직접 계산·배정값)은 예전엔 href="" 라
+        // 누르면 새 탭에 이 앱이 다시 열렸다 — 글자로만 보여 준다.
+        return /^https:\/\//.test(src.u||'')
+          ? `<a href="${esc(src.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none">${esc(src.n)}</a>`
+          : `<span>${esc(src.n)}</span>`; })()}
         <div style="font-size:var(--fs-1);color:var(--dim);margin-top:2px">${SOURCES[f.key].d}</div></td>
       <td>${SOURCES[f.key].unit || '—'}</td>
       <td style="color:${dataStatus[f.key].status==='real'?'var(--good)':'var(--mid)'}">${dataStatus[f.key].status==='real'?'실측':'배정값'}</td></tr>`).join('')}

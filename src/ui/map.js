@@ -858,8 +858,10 @@ function restoreFromURL(){
   if(!location.hash) return;
   const p=new URLSearchParams(location.hash.slice(1));
   const w=p.get('w');
+  // 공유 링크는 누구나 만들 수 있으므로 슬라이더로 만들 수 있는 값(0~70 정수)만 받는다.
+  // 예전엔 숫자이기만 하면 받아서 #w=Infinity-1-1-1-1 링크 하나로 68개국 점수가 모두 NaN 이 됐다.
   if(w){ const v=w.split('-').map(Number);
-    if(v.length===DKEYS.length && v.every(x=>!isNaN(x))){
+    if(v.length===DKEYS.length && v.every(x=>Number.isInteger(x) && x>=0 && x<=70)){
       const patch={}; DKEYS.forEach((k,i)=>patch[k]=v[i]); setWeights(patch);
     }
   }
@@ -867,7 +869,8 @@ function restoreFromURL(){
   // (기본값 'balanced' 를 그대로 두면 커스텀 가중치 링크에서 엉뚱한 프리셋 이름의 되돌리기 힌트가 뜬다.)
   if(p.get('p') && PURPOSES.find(x=>x.id===p.get('p'))){ activePurpose=p.get('p'); lastPurpose=activePurpose; }
   else { activePurpose=null; lastPurpose=null; }
-  if(p.get('e') && ERAS[p.get('e')]) era=p.get('e');
+  // ERAS['constructor'] 처럼 객체가 원래 가진 속성 이름도 '있음'으로 통과하므로, 직접 정의한 키인지 확인한다
+  if(p.get('e') && Object.prototype.hasOwnProperty.call(ERAS, p.get('e'))) era=p.get('e');
   if(p.get('mw')) itMW=Math.max(5,Math.min(300,+p.get('mw')||50));
   if(p.get('c') && RANKED_SET.find(c=>c.n===p.get('c'))) selected=p.get('c');
   invalidateRank();

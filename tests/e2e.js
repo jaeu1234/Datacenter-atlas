@@ -46,8 +46,11 @@ async function routes(page, base){
   const browser=await chromium.launch();
   try{
     const page=await browser.newPage({viewport:{width:1440,height:900}});
-    const pageErrors=[];
+    const pageErrors=[], cspViolations=[];
     page.on('pageerror', e=>pageErrors.push(e.message));
+    // CSP 가 막은 요청·코드는 콘솔에 'Content Security Policy' 오류로 남는다.
+    // 앱이 쓰는 출처를 build.js 의 정책에 빠뜨리면 여기서 잡힌다.
+    page.on('console', m=>{ if(m.type()==='error' && /Content Security Policy/i.test(m.text())) cspViolations.push(m.text().slice(0,160)); });
     await routes(page, base);
     await page.goto(base+'/index.html');
     await page.waitForFunction(()=>typeof ranked==='function' && document.querySelectorAll('.rank-row').length>0);
@@ -112,6 +115,8 @@ async function routes(page, base){
     // 8) 가시성: 지도 밖의 모든 글자가 배경 대비 4.5:1(큰 글자 3:1) 이상, 크기 11px 이상
     //    작은 글자 크기나 흐린 색을 다시 들이면 여기서 잡힌다. 비활성 버튼도 읽혀야 하므로 포함한다.
     const legibility=async()=>page.evaluate(()=>{
+      // 나타나기 애니메이션(투명→불투명) 도중에 재면 글자가 흐리게 측정돼 결과가 흔들린다 — 끝난 상태로 맞춘다
+      document.getAnimations().forEach(a=>{ try{ a.finish(); }catch(e){ /* 무한 반복 애니메이션은 건너뜀 */ } });
       const parse=s=>{ const m=s.match(/rgba?\(([^)]+)\)/); if(!m) return null; const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1}; };
       const lum=c=>{ const f=v=>{v/=255; return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);}; return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b); };
       const over=(t,b)=>({r:t.r*t.a+b.r*(1-t.a), g:t.g*t.a+b.g*(1-t.a), b:t.b*t.a+b.b*(1-t.a), a:1});
@@ -155,11 +160,12 @@ async function routes(page, base){
     let axeSrc=null; try{ axeSrc=fs.readFileSync(require.resolve('axe-core/axe.min.js'),'utf8'); }catch(e){}
     if(!axeSrc) check('axe 접근성 검사 위반 0건', false, "axe-core 가 없습니다 — 'npm ci' 를 먼저 실행하세요");
     else{
-      await page.addScriptTag({content:axeSrc});
+      // CSP 가 인라인 <script> 삽입을 막으므로(그게 CSP 의 목적이다) 자동화 채널로 직접 실행한다
+      await page.evaluate(axeSrc);
       const axeBad=[];
       for(const t of ['map','analysis','compare']){
         await page.click(`.tab[data-t="${t}"]`);
-        const v=await page.evaluate(async()=>(await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}))
+        const v=await page.evaluate(async()=>(await axe.run(document,{preload:false, runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}))
           .violations.map(x=>`${x.id}(${x.nodes.length})`));
         axeBad.push(...v.map(x=>t+':'+x));
       }
@@ -172,6 +178,7 @@ async function routes(page, base){
     check('모바일 탭 전환', true);
 
     check('페이지 런타임 오류 없음', pageErrors.length===0, pageErrors.join(' | '));
+    check('CSP 위반 없음 (앱이 허용된 출처만 사용)', cspViolations.length===0, cspViolations.slice(0,3).join(' | '));
   }finally{
     await browser.close(); server.close();
   }

@@ -138,6 +138,22 @@ IPCC 중간 경로(SSP2-4.5)를 참고해 2035년 +1.1℃, 2050년 +2.2℃를 �
 
 ---
 
+## 외부 서비스와 개인정보
+
+로그인·쿠키·서버가 없고, 입력한 내용을 저장하거나 전송하지 않습니다. 화면을 그리고 기온을 받기 위해
+아래 서비스에 접속하며, 각 서비스는 접속한 기기의 IP 주소를 받습니다.
+
+| 서비스 | 용도 | 보내는 정보 |
+|---|---|---|
+| Open-Meteo | 실시간·연평균 기온 | 국가 기준점 좌표, 지점 평가 시 **누른 위치의 좌표** |
+| Esri · OpenStreetMap | 지도 배경 타일 | 보고 있는 지역의 타일 좌표 |
+| Google Fonts | 글꼴 | — |
+| cdnjs (Cloudflare) | Leaflet 라이브러리 (무결성 해시로 검증) | — |
+
+브라우저 저장소(localStorage)에는 안내 배너를 닫았는지 여부 하나만 저장합니다.
+페이지에는 콘텐츠 보안 정책(CSP)이 들어 있어 위 출처 밖의 스크립트·통신은 브라우저가 막습니다
+(허용 목록은 `build.js` 의 `cspFor`).
+
 ## 기술 구성
 
 - 단일 HTML 파일 (약 178KB, gzip 전송 시 약 56KB) — 앱 자체는 의존성이 없고, 빌드할 때만 압축 도구(terser·clean-css·html-minifier-terser)를 씁니다
@@ -165,8 +181,8 @@ node tests/run.js  # 브라우저 없이 전체 실행 + 실측값 보존 검사
 node tests/e2e.js  # 실제 브라우저로 화면 점검 22항목 — 글자 대비·키보드 조작·axe 접근성 검사 포함 (Playwright 필요)
 ```
 
-`tests/e2e.js` 는 Playwright 가 필요합니다(`npm install --no-save playwright` 후
-`npx playwright install chromium`). Leaflet CDN 에 접근할 수 없는 환경이라면
+`tests/e2e.js` 는 Playwright 가 필요합니다. `npm ci` 가 버전을 고정해 설치하므로, 처음 한 번
+`npx playwright install chromium` 으로 브라우저만 받으면 됩니다. Leaflet CDN 에 접근할 수 없는 환경이라면
 `LEAFLET_DIR=<leaflet 패키지의 dist 폴더>` 를 주면 그 파일로 대신 엽니다.
 CI(GitHub Actions)는 두 테스트를 모두 돌리고, `index.html` 이 `src/` 최신 상태와 같은지도 확인합니다.
 

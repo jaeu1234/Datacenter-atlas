@@ -79,3 +79,11 @@ function reducedMotion(){
   try{ return typeof window.matchMedia==='function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   catch(e){ return false; }
 }
+
+// 웹폰트 CSS 를 print 로 받아 두었다가(첫 화면을 막지 않게) 다 받으면 화면에 적용한다.
+// 예전엔 <link onload> 로 했지만 CSP 는 인라인 이벤트 속성을 막으므로 여기서 처리한다.
+(function applyWebfont(){
+  const l=document.getElementById('webfont'); if(!l || !l.addEventListener) return;
+  const on=()=>{ l.media='all'; };
+  if(l.sheet) on(); else l.addEventListener('load', on);
+})();

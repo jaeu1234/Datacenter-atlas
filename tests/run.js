@@ -37,7 +37,7 @@ global.L={ map:()=>({ on:noop,setView:noop,getZoom:()=>3,getSize:()=>({x:800,y:6
 
 let api;
 try{
-  api = new Function(script + '\nreturn {selfTest, ranked, RANKED_SET, SITES, GROUPS, FKEYS};')();
+  api = new Function(script + '\nreturn {selfTest, ranked, RANKED_SET, SITES, GROUPS, FKEYS, DATA, SOURCES, FACTORS, DOMAINS, PURPOSES};')();
   console.log('✔ 앱 전체 평가 성공 (초기화 시 참조 오류 없음)\n');
 }catch(e){
   console.error('✘ 실행 오류:', e.message);
@@ -67,6 +67,20 @@ function validateData(api){
       const v=c[k];
       if(typeof v!=='number' || !isFinite(v)) errs.push(`${tag}: ${k} 값이 유효하지 않음(${v})`);
     });
+  });
+  // 보안: 이름·지명·출처 같은 글자는 화면에 HTML 로 바로 들어간다(innerHTML).
+  // 저장소 데이터라 믿을 수 있지만, 기여자가 countries.js 등을 고치다 < > & " ' 를 넣으면
+  // 화면이 깨지거나 HTML 이 주입될 수 있으므로 여기서 막는다. 출처 링크는 https 만 허용한다.
+  const HTML_CH=/[<>&"'`]/;
+  const textOk=(tag,field,v)=>{ if(typeof v==='string' && HTML_CH.test(v)) errs.push(`${tag}: ${field} 에 HTML 특수문자(< > & " ' \`) 사용 — "${v}"`); };
+  api.DATA.forEach((c,i)=>{ const tag=`DATA[${i}] (${c.n||'?'})`; textOk(tag,'n',c.n); textOk(tag,'region',c.region); textOk(tag,'_parent',c._parent); });
+  api.SITES.forEach((s,i)=>{ const tag=`SITES[${i}]`; ['co','pl','ct'].forEach(f=>textOk(tag,f,s[f])); });
+  api.FACTORS.forEach(f=>{ textOk('FACTORS.'+f.key,'label',f.label); textOk('FACTORS.'+f.key,'unit',f.unit); });
+  api.DOMAINS.forEach(d=>textOk('DOMAINS.'+d.id,'label',d.label));
+  api.PURPOSES.forEach(p=>textOk('PURPOSES.'+p.id,'name',p.name));
+  Object.entries(api.SOURCES).forEach(([k,src])=>{
+    ['n','d','unit'].forEach(f=>textOk('SOURCES.'+k,f,src[f]));
+    if(src.u && !/^https:\/\/[^\s"'<>]+$/.test(src.u)) errs.push(`SOURCES.${k}: 출처 링크는 https 주소만 허용 — "${src.u}"`);
   });
   return errs;
 }

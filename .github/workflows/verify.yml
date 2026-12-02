@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# 이 작업들은 코드를 읽고 검사만 한다 — 저장소에 쓰거나 PR·이슈를 건드릴 권한을 주지 않는다.
+# (지정하지 않으면 저장소 설정에 따라 쓰기 권한까지 받을 수 있다)
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -43,10 +48,11 @@ jobs:
         with:
           node-version: 20
 
+      # Playwright 도 package-lock.json 에 고정해 npm ci 가 무결성 해시로 검증한다
+      # (예전엔 npm install --no-save 로 받아 lockfile 검증을 거치지 않았다)
       - name: 압축 도구·Playwright 설치
         run: |
           npm ci
-          npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
 
       - name: 빌드
