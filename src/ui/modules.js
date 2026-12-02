@@ -235,13 +235,14 @@ function estCarbonIntensity(c){
   return Math.round(700 - re*6.2);
 }
 // 전기요금 원자료(¢/kWh)를 달러로 환산한다
-function estTariff(elecPriceCents){ return (elecPriceCents||10)/100; }
+function estTariff(elecPriceCents){ return (typeof elecPriceCents==='number' ? elecPriceCents : 10)/100; }
 
 // 실시간 기온은 '지금 이 순간' 값이라 연간 효율 추정에는 쓰지 않는다 — 항상 연평균(tempBase)을 쓴다
 function annualTempScore(c){
   const base=(typeof c.tempBase==='number') ? c.tempBase : c.tempC;
   const adj=adjustedRaw({...c, tempC:base});
-  return indScore(adj.tempC, 5, 25);
+  const f=FACTORS.find(x=>x.key==='tempC');
+  return indScore(adj.tempC, f.hi, f.lo);
 }
 // 냉각 방식별 PUE 보정과 물 사용량 계수
 const COOLING = {

@@ -2295,12 +2295,13 @@ function estCarbonIntensity(c){
   const re=(c.raw&&c.raw.renewPct)||c.renewPct||0;
   return Math.round(700 - re*6.2);
 }
-function estTariff(elecPriceCents){ return (elecPriceCents||10)/100; }
+function estTariff(elecPriceCents){ return (typeof elecPriceCents==='number' ? elecPriceCents : 10)/100; }
 
 function annualTempScore(c){
   const base=(typeof c.tempBase==='number') ? c.tempBase : c.tempC;
   const adj=adjustedRaw({...c, tempC:base});
-  return indScore(adj.tempC, 5, 25);
+  const f=FACTORS.find(x=>x.key==='tempC');
+  return indScore(adj.tempC, f.hi, f.lo);
 }
 const COOLING = {
   air   :{name:'공랭식',      pue:+0.10, water:0.4, why:'설비가 단순하지만 더운 지역에서 전력을 많이 씁니다'},
