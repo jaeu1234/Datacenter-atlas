@@ -109,25 +109,27 @@ function buildRankList(){
     rankEls[c.n]=d; elRankList.appendChild(d);
   });
 }
+// 슬라이더를 끄는 동안 매 프레임 불린다. 68행을 전부 다시 끼워 넣으면 목록 전체의 배치를
+// 처음부터 다시 계산해 휴대폰에서 프레임의 절반 이상을 잡아먹었다(4배 느린 CPU에서 47ms→18ms).
+// 그래서 순서가 실제로 바뀐 행만 옮기고, 값이 바뀐 칸만 고친다.
+function setIfChanged(el, prop, v){ if(el['_'+prop]!==v){ el['_'+prop]=v; return true; } return false; }
 function updateRankList(){
   const list=ranked();
   if(!selected||!rankEls[selected]) selected=list[0].n;
-  const frag=document.createDocumentFragment();
+  let cur=elRankList.firstChild;
   list.forEach((c,i)=>{
-    const el=rankEls[c.n], col=color(c.score);
-    el._pos.textContent=String(i+1).padStart(2,'0');
-    el._bar.style.width=c.score+'%';
-    el._bar.style.background=col;
-    el._sc.textContent=c.score.toFixed(1);
-    el._sc.style.color=col;
+    const el=rankEls[c.n], col=color(c.score), pct=c.score.toFixed(1);
+    if(setIfChanged(el,'p',i)) el._pos.textContent=String(i+1).padStart(2,'0');
+    if(setIfChanged(el,'s',pct)){ el._sc.textContent=pct; el._bar.style.width=pct+'%'; }
+    if(setIfChanged(el,'c',col)){ el._bar.style.background=col; el._sc.style.color=col; }
     el.classList.toggle('sel',c.n===selected);
     el.classList.toggle('medal-1',i===0);
     el.classList.toggle('medal-2',i===1);
     el.classList.toggle('medal-3',i===2);
-    frag.appendChild(el);   // 기존 노드를 옮기는 것이라 재파싱이 없다
+    // 이미 제자리에 있으면 다음 칸으로 넘어가고, 아니면 그 자리 앞으로만 옮긴다
+    if(el===cur) cur=cur.nextSibling; else elRankList.insertBefore(el, cur);
   });
-  elRankList.appendChild(frag);
-  elStTop.textContent=list[0].n;
+  if(elStTop.textContent!==list[0].n) elStTop.textContent=list[0].n;
 }
 
 /* ---- 상세: 레이더는 선택이 바뀔 때만, 점수는 가중치마다 ---- */
@@ -312,7 +314,7 @@ function renderSelected(){
 function rankTrend(names){
   const rows={};
   ['now','e35','e50','e80','e100'].forEach(k=>{
-    const list=rankedFor(k);          // 전역 상태를 바꾸지 않는다
+    const list=rankedForCached(k);    // 전역 상태를 바꾸지 않고, 가중치가 그대로면 이전 결과를 재사용
     names.forEach(n=>{
       const i=list.findIndex(c=>c.n===n);
       (rows[n]=rows[n]||[]).push({rank:i+1, score:list[i]?list[i].score:0});
@@ -596,30 +598,33 @@ function renderSources(){
      'data'      실제 데이터 연동 등 원본이 바뀜
 */
 function refresh(scope='weights'){
-  invalidateRank();
-  if(scope==='data'){ _cuts=null; }
+  // 국가 선택만 바뀐 경우 점수는 그대로다 — 순위·마커 색·지도 격자를 다시 계산하지 않는다
+  const scoresChanged = scope!=='selection';
+  if(scoresChanged) invalidateRank();
+  if(scope==='data'){ _cuts=null; resetGrid(); }
 
   // 1) 가벼운 갱신 — 드래그 중에도 매 프레임 안전한 것들
   updateRankList();
-  if(scope==='selection'||scope==='era'||scope==='data') buildDetail();
+  // 상세 패널을 새로 만들면(buildDetail) 그 안에서 무거운 패널까지 함께 그린다
+  const rebuilt = scope==='selection'||scope==='era'||scope==='data';
+  if(rebuilt) buildDetail();
   else updateDetailScore();
-  // 레이더·순위 추세 재계산(340회 adjust())은 비교 탭이 보일 때만 한다 — 다른 탭에서
-  // 가중치를 조작할 때마다 안 보이는 화면을 다시 그리는 낭비를 막는다. 탭을 열면
-  // tabs.js 가 다시 full=true 로 불러 최신 상태를 보장한다.
-  const cmpVisible=$('comparePane').classList.contains('on');
-  renderCompareTable(scope!=='drag' && cmpVisible);
+  // 레이더·순위 추세 재계산은 비교 탭이 보일 때만 한다 — 다른 탭에서 가중치를 조작할 때마다
+  // 안 보이는 화면을 다시 그리는 낭비를 막는다. 탭을 열면 tabs.js 가 full=true 로 다시 부른다.
+  if(scoresChanged){
+    const cmpVisible=$('comparePane').classList.contains('on');
+    renderCompareTable(scope!=='drag' && cmpVisible);
+  }
   if(scope==='drag') return;
 
   // 2) 무거운 갱신 — 조작이 끝난 뒤에만
-  renderImpact();
-  updateHeavyPanels();
-  updateMarkerColors();
-  if(filterMode!=='off') paintGrid();
-
-  // 3) 원본 데이터가 바뀐 경우에만 필요한 것들
-  if(scope==='data'){
-    renderDataPanel(); renderSources();
-    gridCells=null; gridRects=null; gridLayer.clearLayers();
+  if(!rebuilt) updateHeavyPanels();
+  if(scoresChanged){
+    renderImpact();
+    updateMarkerColors();
     if(filterMode!=='off') paintGrid();
   }
+
+  // 3) 원본 데이터가 바뀐 경우에만 필요한 것들
+  if(scope==='data'){ renderDataPanel(); renderSources(); }
 }

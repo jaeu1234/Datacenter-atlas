@@ -10,7 +10,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- 웹폰트 CSS가 첫 화면 그리기를 막지 않도록 print 로 받아 두었다가 다 받으면 적용한다.
+     폰트가 늦으면 시스템 글꼴로 먼저 그리고(display=swap) 도착하면 바꿔 끼운다. -->
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 <style>:root{
 --bg:#0A1930; --bg-2:#0D2141; --card:#12294B; --line:rgba(133,178,224,0.16);
 --ink:#EAF3FF; --muted:#8FAECC; --dim:#6C90BC;
@@ -1359,7 +1362,13 @@ function rankedFor(eraKey){
 }
 
 let _rankCache=null;
-function invalidateRank(){ _rankCache=null; }
+let _rankGen=0;
+function invalidateRank(){ _rankCache=null; _rankGen++; }
+let _eraRankCache={gen:-1, byEra:{}};
+function rankedForCached(eraKey){
+  if(_eraRankCache.gen!==_rankGen) _eraRankCache={gen:_rankGen, byEra:{}};
+  return _eraRankCache.byEra[eraKey] || (_eraRankCache.byEra[eraKey]=rankedFor(eraKey));
+}
 function ranked(){
   if(!_rankCache) _rankCache = RANKED_SET.map(c=>adjust(c)).sort((a,b)=>b.score-a.score);
   return _rankCache;
@@ -1549,11 +1558,19 @@ const gridLayer=L.layerGroup();
 let gridCells=null, gridRects=null;
 const FILTERS=[{id:'off',l:'끄기'},{id:'total',l:'종합 적합도'},...FACTORS.map(f=>({id:f.key,l:f.label}))];
 
-function buildGrid(){
-  if(gridCells) return gridCells;
-  gridCells=[]; const LA=2.5, LO=3;
-  for(let lat=-56;lat<80;lat+=LA) for(let lng=-180;lng<180;lng+=LO){
-    const cLat=lat+LA/2, cLng=lng+LO/2;
+const GRID_LA=2.5, GRID_LO=3, GRID_LAT0=-56, GRID_LAT1=80;
+let _gridLat=GRID_LAT0, _gridPartial=[], _gridRectsMade=[];
+function resetGrid(){
+  gridCells=null; gridRects=null;
+  _gridLat=GRID_LAT0; _gridPartial=[]; _gridRectsMade=[];
+  gridLayer.clearLayers();
+  prewarmGrid();   // 원자료가 바뀌었으니 다음 필터를 위해 다시 미리 만들어 둔다
+}
+function gridRow(){
+  if(gridCells) return true;
+  const lat=_gridLat;
+  for(let lng=-180;lng<180;lng+=GRID_LO){
+    const cLat=lat+GRID_LA/2, cLng=lng+GRID_LO/2;
     const {ref,dist}=nearest(cLat,cLng);
     if(dist>850) continue;              // 육지 기준점에서 너무 멀면 제외
     if(nearestSea(cLat,cLng) < dist) continue;  // 바다에 더 가까우면 제외
@@ -1564,9 +1581,42 @@ function buildGrid(){
       outage:Math.round(ref.outage*(1+rem*0.9)),
       landPrice:Math.round(Math.max(50, ref.landPrice*(1-rem*0.35)))};
     setTempC(m, cellTC);
-    gridCells.push({bounds:[[lat,lng],[lat+LA,lng+LO]],m});
+    _gridPartial.push({bounds:[[lat,lng],[lat+GRID_LA,lng+GRID_LO]],m});
   }
-  return gridCells;
+  _gridLat+=GRID_LA;
+  if(_gridLat>=GRID_LAT1) gridCells=_gridPartial;
+  return !!gridCells;
+}
+function buildGrid(){ while(!gridRow()); return gridCells; }
+const GRID_HIDDEN={fill:false};
+function gridRectBatch(n){
+  if(gridRects) return true;
+  if(!map.hasLayer(gridLayer)) gridLayer.addTo(map);
+  const cells=buildGrid(), end=Math.min(cells.length, _gridRectsMade.length+n);
+  for(let i=_gridRectsMade.length;i<end;i++){
+    const r=L.rectangle(cells[i].bounds,{renderer:gridRenderer,stroke:false,interactive:false,...GRID_HIDDEN});
+    r._m=cells[i].m; gridLayer.addLayer(r); _gridRectsMade.push(r);
+  }
+  if(_gridRectsMade.length===cells.length){
+    gridRects=_gridRectsMade;
+    Object.values(markers).forEach(mk=>mk.setZIndexOffset(1000));
+  }
+  return !!gridRects;
+}
+let _gridWarming=false;
+function prewarmGrid(){
+  if(_gridWarming || gridRects) return;   // 이미 진행 중이면 두 번 돌리지 않는다
+  _gridWarming=true;
+  const idle=window.requestIdleCallback ? (cb=>window.requestIdleCallback(cb))
+    : (cb=>setTimeout(()=>{ const t0=Date.now(); cb({timeRemaining:()=>Math.max(0, 8-(Date.now()-t0))}); },50));
+  const step=deadline=>{
+    while(deadline.timeRemaining()>2){
+      if(!gridCells){ gridRow(); continue; }
+      if(gridRectBatch(50)){ _gridWarming=false; return; }
+    }
+    idle(step);
+  };
+  idle(step);
 }
 const heat = v => v>=85?'#2E9E63' : v>=75?'#68B85C' : v>=65?'#C9B23E' : v>=55?'#D68A38' : v>=45?'#CE6A3E' : '#B94A3C';
 const cellValue = (m,mode) => {
@@ -1589,20 +1639,12 @@ function gridVis(){
 }
 function paintGrid(){
   if(filterMode==='off'){
-    if(gridRects) gridRects.forEach(r=>r.setStyle({fillOpacity:0}));
+    if(gridRects) gridRects.forEach(r=>r.setStyle(GRID_HIDDEN));
     document.getElementById('gridHint').style.display='none';
     renderLegend(); return;
   }
-  if(!gridRects){
-    gridRects=buildGrid().map(cell=>{
-      const r=L.rectangle(cell.bounds,{renderer:gridRenderer,stroke:false,interactive:false,
-        fillColor:heat(cellValue(cell.m,filterMode)),fillOpacity:0.5});
-      r._m=cell.m; gridLayer.addLayer(r); return r;
-    });
-    Object.values(markers).forEach(mk=>mk.setZIndexOffset(1000));
-  }else{
-    gridRects.forEach(r=>r.setStyle({fillColor:heat(cellValue(r._m,filterMode)),fillOpacity:0.5}));
-  }
+  if(!gridRects) gridRectBatch(Infinity);   // 미리 만들어 두지 못한 나머지만 마저 만든다
+  gridRects.forEach(r=>r.setStyle({fill:true,fillColor:heat(cellValue(r._m,filterMode)),fillOpacity:0.5}));
   if(!map.hasLayer(gridLayer)) gridLayer.addTo(map);
   gridVis(); renderLegend();
 }
@@ -1712,6 +1754,11 @@ function placePin(ll){
     html:'<div class="probe-pin"><div class="probe-core"></div><div class="probe-ring"></div></div>'})}).addTo(map);
 }
 function siteEval(s){
+  if(s._evalGen===_rankGen && s._eval) return s._eval;
+  s._eval=computeSiteEval(s); s._evalGen=_rankGen;
+  return s._eval;
+}
+function computeSiteEval(s){
   if(!s._ref){
     s._ref=nearest(s.lat,s.lng,true).ref;
     s._est=s._ref.tc + (estTemp(s.lat) - estTemp(s._ref.lat));
@@ -1955,7 +2002,7 @@ function selectSearchHit(h){
   map.flyTo([h.lat,h.lng], Math.max(map.getZoom(), 4.5), {duration:0.8});
   if(h.type==='site') selectSite(h.id);
   else {
-    selected=h.n; invalidateRank(); updateRankList(); buildDetail(); showCountryCard(h.n, {lat:h.lat,lng:h.lng});
+    selected=h.n; refresh('selection'); showCountryCard(h.n, {lat:h.lat,lng:h.lng});
     if(document.getElementById('comparePane')?.classList.contains('on') && typeof addToCompare==='function'){
       addToCompare(h.n);
     }
@@ -2047,8 +2094,7 @@ function showCountryCard(name, ll){
   openPanel();
   $('cbtn').onclick=closePanel;
   $('openInAnalysis').onclick=()=>{
-    selected=c.n; invalidateRank();
-    updateRankList(); buildDetail();
+    selected=c.n; refresh('selection');
     document.querySelector('.tab[data-t="analysis"]').click();
   };
 }
@@ -2691,25 +2737,23 @@ function buildRankList(){
     rankEls[c.n]=d; elRankList.appendChild(d);
   });
 }
+function setIfChanged(el, prop, v){ if(el['_'+prop]!==v){ el['_'+prop]=v; return true; } return false; }
 function updateRankList(){
   const list=ranked();
   if(!selected||!rankEls[selected]) selected=list[0].n;
-  const frag=document.createDocumentFragment();
+  let cur=elRankList.firstChild;
   list.forEach((c,i)=>{
-    const el=rankEls[c.n], col=color(c.score);
-    el._pos.textContent=String(i+1).padStart(2,'0');
-    el._bar.style.width=c.score+'%';
-    el._bar.style.background=col;
-    el._sc.textContent=c.score.toFixed(1);
-    el._sc.style.color=col;
+    const el=rankEls[c.n], col=color(c.score), pct=c.score.toFixed(1);
+    if(setIfChanged(el,'p',i)) el._pos.textContent=String(i+1).padStart(2,'0');
+    if(setIfChanged(el,'s',pct)){ el._sc.textContent=pct; el._bar.style.width=pct+'%'; }
+    if(setIfChanged(el,'c',col)){ el._bar.style.background=col; el._sc.style.color=col; }
     el.classList.toggle('sel',c.n===selected);
     el.classList.toggle('medal-1',i===0);
     el.classList.toggle('medal-2',i===1);
     el.classList.toggle('medal-3',i===2);
-    frag.appendChild(el);   // 기존 노드를 옮기는 것이라 재파싱이 없다
+    if(el===cur) cur=cur.nextSibling; else elRankList.insertBefore(el, cur);
   });
-  elRankList.appendChild(frag);
-  elStTop.textContent=list[0].n;
+  if(elStTop.textContent!==list[0].n) elStTop.textContent=list[0].n;
 }
 
 const SERIES_COLORS=['#57C7E8','#8B7FE8','#5B8DEF','#4FC9C0','#C77DEE'];
@@ -2873,7 +2917,7 @@ function renderSelected(){
 function rankTrend(names){
   const rows={};
   ['now','e35','e50','e80','e100'].forEach(k=>{
-    const list=rankedFor(k);          // 전역 상태를 바꾸지 않는다
+    const list=rankedForCached(k);    // 전역 상태를 바꾸지 않고, 가중치가 그대로면 이전 결과를 재사용
     names.forEach(n=>{
       const i=list.findIndex(c=>c.n===n);
       (rows[n]=rows[n]||[]).push({rank:i+1, score:list[i]?list[i].score:0});
@@ -3130,26 +3174,28 @@ function renderSources(){
 }
 
 function refresh(scope='weights'){
-  invalidateRank();
-  if(scope==='data'){ _cuts=null; }
+  const scoresChanged = scope!=='selection';
+  if(scoresChanged) invalidateRank();
+  if(scope==='data'){ _cuts=null; resetGrid(); }
 
   updateRankList();
-  if(scope==='selection'||scope==='era'||scope==='data') buildDetail();
+  const rebuilt = scope==='selection'||scope==='era'||scope==='data';
+  if(rebuilt) buildDetail();
   else updateDetailScore();
-  const cmpVisible=$('comparePane').classList.contains('on');
-  renderCompareTable(scope!=='drag' && cmpVisible);
+  if(scoresChanged){
+    const cmpVisible=$('comparePane').classList.contains('on');
+    renderCompareTable(scope!=='drag' && cmpVisible);
+  }
   if(scope==='drag') return;
 
-  renderImpact();
-  updateHeavyPanels();
-  updateMarkerColors();
-  if(filterMode!=='off') paintGrid();
-
-  if(scope==='data'){
-    renderDataPanel(); renderSources();
-    gridCells=null; gridRects=null; gridLayer.clearLayers();
+  if(!rebuilt) updateHeavyPanels();
+  if(scoresChanged){
+    renderImpact();
+    updateMarkerColors();
     if(filterMode!=='off') paintGrid();
   }
+
+  if(scope==='data'){ renderDataPanel(); renderSources(); }
 }
 
 function selfTest(){
@@ -3293,11 +3339,12 @@ $('searchInput').addEventListener('blur',()=>setTimeout(()=>{
 },180));
 $('searchInput').addEventListener('focus',e=>{ if(e.target.value.trim()) runSearch(e.target.value); });
 $('searchInput').addEventListener('keydown',searchKeyNav);
-renderBreakdown(); renderSimulator();
 setupAccordion(); updateMarkerScale(); renderDataPanel(); renderSiteFilter();
+prewarmGrid();   // 색상 필터 격자는 브라우저가 한가할 때 미리 만들어 둔다
 
 function syncQuickNavHeight(){
   const nav=document.querySelector('.quicknav'); if(!nav) return;
+  if(!$('analysisPane').classList.contains('on')) return;
   document.documentElement.style.setProperty('--qn-h', nav.offsetHeight+'px');
 }
 (function setupQuickNav(){

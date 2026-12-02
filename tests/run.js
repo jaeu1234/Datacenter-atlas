@@ -11,6 +11,7 @@ const script=concatScript();
 const noop=()=>{};
 const el=()=>({ style:{setProperty:noop}, dataset:{}, classList:{add:noop,remove:noop,toggle:noop,contains:()=>false},
   addEventListener:noop, removeEventListener:noop, appendChild:noop, insertAdjacentHTML:noop, removeChild:noop,
+  insertBefore:noop, firstChild:null, nextSibling:null,
   setAttribute:noop, getAttribute:()=>null, querySelector:()=>el(), querySelectorAll:()=>[],
   getBoundingClientRect:()=>({left:0,top:0,width:800,height:600}), textContent:'', innerHTML:'',
   scrollIntoView:noop, click:noop, focus:noop, value:'', closest:()=>el() });

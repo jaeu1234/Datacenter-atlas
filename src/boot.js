@@ -89,16 +89,20 @@ $('searchInput').addEventListener('blur',()=>setTimeout(()=>{
 },180));
 $('searchInput').addEventListener('focus',e=>{ if(e.target.value.trim()) runSearch(e.target.value); });
 $('searchInput').addEventListener('keydown',searchKeyNav);
-renderBreakdown(); renderSimulator();
+// 계산 과정·시뮬레이터는 위의 buildDetail() 이 이미 그렸다 — 여기서 다시 그리면 시작이 늦어진다
 setupAccordion(); updateMarkerScale(); renderDataPanel(); renderSiteFilter();
+prewarmGrid();   // 색상 필터 격자는 브라우저가 한가할 때 미리 만들어 둔다
 
 /* ---- 분석 탭 바로가기: 클릭하면 해당 그룹으로 스크롤, 스크롤 위치에 따라 활성 표시 ---- */
 // .quicknav 는 position:sticky 라 스크롤해도 위에 그대로 남는다. 그 높이만큼
 // scroll-margin-top 을 줘야 이동한 섹션 맨 위가 sticky 바에 가려지지 않는다.
 // 분석 탭이 처음엔 숨겨져 있어(display:none) 로드 시점엔 높이가 0이므로,
 // 탭을 열 때도 다시 재는 게 필수다 — 그래서 top-level 함수로 둬 tabs.js에서도 부른다.
+// 숨겨진 탭에서 offsetHeight 를 읽으면 결과는 0인데도 페이지 전체 배치를 강제로 다시 계산한다
+// (시작 시 휴대폰 기준 약 90ms). 분석 탭이 보일 때만 잰다.
 function syncQuickNavHeight(){
   const nav=document.querySelector('.quicknav'); if(!nav) return;
+  if(!$('analysisPane').classList.contains('on')) return;
   document.documentElement.style.setProperty('--qn-h', nav.offsetHeight+'px');
 }
 (function setupQuickNav(){

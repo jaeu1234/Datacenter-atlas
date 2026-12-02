@@ -178,11 +178,23 @@ const FILTERS=[{id:'off',l:'끄기'},{id:'total',l:'종합 적합도'},...FACTOR
 
 
 
-function buildGrid(){
-  if(gridCells) return gridCells;
-  gridCells=[]; const LA=2.5, LO=3;
-  for(let lat=-56;lat<80;lat+=LA) for(let lng=-180;lng<180;lng+=LO){
-    const cLat=lat+LA/2, cLng=lng+LO/2;
+/* 격자(약 2,200칸)는 칸마다 최근접 기준점·바다를 찾고 사각형을 만들어야 해서, 색상 필터를 처음
+   켤 때 휴대폰에서 0.4초가량 화면이 멈췄다. 시작 후 브라우저가 한가할 때(prewarmGrid) 위도 한
+   줄씩, 사각형 50개씩 미리 만들어 두고, 다 만들기 전에 필터를 켜면 남은 부분만 그 자리에서 마저 만든다. */
+const GRID_LA=2.5, GRID_LO=3, GRID_LAT0=-56, GRID_LAT1=80;
+let _gridLat=GRID_LAT0, _gridPartial=[], _gridRectsMade=[];
+function resetGrid(){
+  gridCells=null; gridRects=null;
+  _gridLat=GRID_LAT0; _gridPartial=[]; _gridRectsMade=[];
+  gridLayer.clearLayers();
+  prewarmGrid();   // 원자료가 바뀌었으니 다음 필터를 위해 다시 미리 만들어 둔다
+}
+// 위도 한 줄을 계산한다. 격자가 다 만들어졌으면 true
+function gridRow(){
+  if(gridCells) return true;
+  const lat=_gridLat;
+  for(let lng=-180;lng<180;lng+=GRID_LO){
+    const cLat=lat+GRID_LA/2, cLng=lng+GRID_LO/2;
     const {ref,dist}=nearest(cLat,cLng);
     if(dist>850) continue;              // 육지 기준점에서 너무 멀면 제외
     if(nearestSea(cLat,cLng) < dist) continue;  // 바다에 더 가까우면 제외
@@ -195,9 +207,46 @@ function buildGrid(){
       outage:Math.round(ref.outage*(1+rem*0.9)),
       landPrice:Math.round(Math.max(50, ref.landPrice*(1-rem*0.35)))};
     setTempC(m, cellTC);
-    gridCells.push({bounds:[[lat,lng],[lat+LA,lng+LO]],m});
+    _gridPartial.push({bounds:[[lat,lng],[lat+GRID_LA,lng+GRID_LO]],m});
   }
-  return gridCells;
+  _gridLat+=GRID_LA;
+  if(_gridLat>=GRID_LAT1) gridCells=_gridPartial;
+  return !!gridCells;
+}
+function buildGrid(){ while(!gridRow()); return gridCells; }
+// 사각형을 n개까지 더 만들어 지도에 붙인다. 채우기(fill)를 꺼 둔 채로 붙이므로 보이지도 않고
+// 캔버스에 칠할 것도 없다. 2천여 개를 한꺼번에 지도에 붙이는 데만 휴대폰에서 0.2초 가까이 걸려,
+// 이것까지 나눠서 미리 해 둔다. 다 만들었으면 true
+const GRID_HIDDEN={fill:false};
+function gridRectBatch(n){
+  if(gridRects) return true;
+  if(!map.hasLayer(gridLayer)) gridLayer.addTo(map);
+  const cells=buildGrid(), end=Math.min(cells.length, _gridRectsMade.length+n);
+  for(let i=_gridRectsMade.length;i<end;i++){
+    const r=L.rectangle(cells[i].bounds,{renderer:gridRenderer,stroke:false,interactive:false,...GRID_HIDDEN});
+    r._m=cells[i].m; gridLayer.addLayer(r); _gridRectsMade.push(r);
+  }
+  if(_gridRectsMade.length===cells.length){
+    gridRects=_gridRectsMade;
+    Object.values(markers).forEach(mk=>mk.setZIndexOffset(1000));
+  }
+  return !!gridRects;
+}
+let _gridWarming=false;
+function prewarmGrid(){
+  if(_gridWarming || gridRects) return;   // 이미 진행 중이면 두 번 돌리지 않는다
+  _gridWarming=true;
+  // Safari 등 requestIdleCallback 이 없는 브라우저는 50ms마다 8ms씩만 나눠 쓴다
+  const idle=window.requestIdleCallback ? (cb=>window.requestIdleCallback(cb))
+    : (cb=>setTimeout(()=>{ const t0=Date.now(); cb({timeRemaining:()=>Math.max(0, 8-(Date.now()-t0))}); },50));
+  const step=deadline=>{
+    while(deadline.timeRemaining()>2){
+      if(!gridCells){ gridRow(); continue; }
+      if(gridRectBatch(50)){ _gridWarming=false; return; }
+    }
+    idle(step);
+  };
+  idle(step);
 }
 const heat = v => v>=85?'#2E9E63' : v>=75?'#68B85C' : v>=65?'#C9B23E' : v>=55?'#D68A38' : v>=45?'#CE6A3E' : '#B94A3C';
 const cellValue = (m,mode) => {
@@ -222,21 +271,13 @@ function gridVis(){
 function paintGrid(){
   if(filterMode==='off'){
     // 레이어를 지도에서 통째로 뗐다 다시 붙이면(2천여 개 사각형) 30~40ms가 걸린다.
-    // 실제 재계산은 3ms도 안 걸리므로, 떼지 말고 투명하게만 만들어 둔다.
-    if(gridRects) gridRects.forEach(r=>r.setStyle({fillOpacity:0}));
+    // 실제 재계산은 3ms도 안 걸리므로, 떼지 말고 채우기만 꺼 둔다.
+    if(gridRects) gridRects.forEach(r=>r.setStyle(GRID_HIDDEN));
     document.getElementById('gridHint').style.display='none';
     renderLegend(); return;
   }
-  if(!gridRects){
-    gridRects=buildGrid().map(cell=>{
-      const r=L.rectangle(cell.bounds,{renderer:gridRenderer,stroke:false,interactive:false,
-        fillColor:heat(cellValue(cell.m,filterMode)),fillOpacity:0.5});
-      r._m=cell.m; gridLayer.addLayer(r); return r;
-    });
-    Object.values(markers).forEach(mk=>mk.setZIndexOffset(1000));
-  }else{
-    gridRects.forEach(r=>r.setStyle({fillColor:heat(cellValue(r._m,filterMode)),fillOpacity:0.5}));
-  }
+  if(!gridRects) gridRectBatch(Infinity);   // 미리 만들어 두지 못한 나머지만 마저 만든다
+  gridRects.forEach(r=>r.setStyle({fill:true,fillColor:heat(cellValue(r._m,filterMode)),fillOpacity:0.5}));
   if(!map.hasLayer(gridLayer)) gridLayer.addTo(map);
   gridVis(); renderLegend();
 }
@@ -352,7 +393,14 @@ function placePin(ll){
     html:'<div class="probe-pin"><div class="probe-core"></div><div class="probe-ring"></div></div>'})}).addTo(map);
 }
 // 실제 운영 중인 지점은 인프라가 이미 갖춰져 있으므로 원거리 감점을 적용하지 않는다
+// 같은 갱신 안에서 마커 색·마커 설명·실제 데이터센터 비교가 같은 지점을 여러 번 묻는다.
+// 점수가 바뀌기 전(_rankGen 이 같은 동안)에는 앞서 계산한 결과를 그대로 돌려준다.
 function siteEval(s){
+  if(s._evalGen===_rankGen && s._eval) return s._eval;
+  s._eval=computeSiteEval(s); s._evalGen=_rankGen;
+  return s._eval;
+}
+function computeSiteEval(s){
   // 지점→기준점 매핑과 위도 기반 기온은 고정값이므로 최초 1회만 계산한다
   if(!s._ref){
     s._ref=nearest(s.lat,s.lng,true).ref;
@@ -621,7 +669,7 @@ function selectSearchHit(h){
   map.flyTo([h.lat,h.lng], Math.max(map.getZoom(), 4.5), {duration:0.8});
   if(h.type==='site') selectSite(h.id);
   else {
-    selected=h.n; invalidateRank(); updateRankList(); buildDetail(); showCountryCard(h.n, {lat:h.lat,lng:h.lng});
+    selected=h.n; refresh('selection'); showCountryCard(h.n, {lat:h.lat,lng:h.lng});
     // 비교 탭에 있을 때는 검색창만 비워지고 화면엔 아무 변화가 없어 보이므로,
     // 검색으로 고른 국가를 비교 목록에도 더한다.
     if(document.getElementById('comparePane')?.classList.contains('on') && typeof addToCompare==='function'){
@@ -722,8 +770,7 @@ function showCountryCard(name, ll){
   openPanel();
   $('cbtn').onclick=closePanel;
   $('openInAnalysis').onclick=()=>{
-    selected=c.n; invalidateRank();
-    updateRankList(); buildDetail();
+    selected=c.n; refresh('selection');
     document.querySelector('.tab[data-t="analysis"]').click();
   };
 }

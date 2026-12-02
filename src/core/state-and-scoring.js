@@ -103,7 +103,17 @@ function rankedFor(eraKey){
 }
 
 let _rankCache=null;
-function invalidateRank(){ _rankCache=null; }
+// 점수에 영향을 주는 모든 변경(가중치·시나리오·원자료)은 invalidateRank()를 거친다.
+// 세대 번호를 함께 올려, 지점 점수·시나리오별 순위처럼 같은 조건이면 결과가 같은 계산을
+// 그 세대 동안만 재사용하게 한다.
+let _rankGen=0;
+function invalidateRank(){ _rankCache=null; _rankGen++; }
+// 기후 시나리오별 순위 — 비교 탭의 순위 추세가 탭을 열 때마다 5개 시나리오를 다시 계산하지 않게 한다
+let _eraRankCache={gen:-1, byEra:{}};
+function rankedForCached(eraKey){
+  if(_eraRankCache.gen!==_rankGen) _eraRankCache={gen:_rankGen, byEra:{}};
+  return _eraRankCache.byEra[eraKey] || (_eraRankCache.byEra[eraKey]=rankedFor(eraKey));
+}
 function ranked(){
   // map 은 콜백에 (요소, 인덱스)를 넘긴다. adjust 의 2번째 인자가 eraKey 이므로
   // adjust 를 그대로 넘기면 인덱스가 시나리오 키로 새어 들어간다.
