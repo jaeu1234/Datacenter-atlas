@@ -31,50 +31,61 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const concatScript=()=>ORDER.map(read).join('');
 
 /* ---- 배포용 압축 ----
-   소스에는 주석을 그대로 두고, 결과물(index.html)에서만 지운다.
-   문자열 안에 블록 주석 기호가 없다는 걸 확인해 둔 상태라 블록 주석은 위치와 상관없이
-   지워도 안전하다. 줄 앞머리 슬래시 두 개짜리 주석은 코드 뒤에 붙은 인라인 주석까지
-   지우면 문자열 속 URL(https://...) 과 구별하기 어려우므로, 줄 전체가 그렇게
-   시작하는 것만 지운다. */
-function stripJsComments(text){
-  text = text.replace(/\/\*[\s\S]*?\*\//g, '');
-  const out=[];
-  for(const raw of text.split('\n')){
-    const line=raw.trimEnd(), trimmed=line.trim();
-    if(trimmed.startsWith('//')) continue;
-    if(trimmed===''){ if(out.length && out[out.length-1]==='') continue; out.push(''); }
-    else out.push(line);
+   소스에는 주석과 들여쓰기를 그대로 두고, 결과물(index.html)만 압축한다.
+   - 스크립트: terser 로 주석·공백 제거, 지역 변수 이름 단축, 죽은 코드 제거.
+     모든 파일이 전역을 공유하고 HTML 의 onclick 등에서 전역 함수를 부르므로
+     최상위 이름(toplevel)은 절대 바꾸지 않는다.
+   - 스타일: clean-css 로 규칙 병합·단축.
+   - HTML 틀: 주석과 태그 사이 공백 제거. 글자 사이 공백은 한 칸 남겨 화면이 바뀌지 않게 한다.
+   도구 버전은 package-lock.json 으로 고정해, 누가 빌드해도 같은 결과가 나온다(CI 가 이를 검사한다). */
+function loadMinifiers(){
+  try{
+    return { terser:require('terser'), CleanCSS:require('clean-css'), html:require('html-minifier-terser') };
+  }catch(e){
+    console.error("✘ 압축 도구가 없습니다. 먼저 'npm ci' (또는 npm install) 를 실행하세요.");
+    process.exit(1);
   }
-  return out.join('\n');
 }
-function stripCssComments(text){
-  text = text.replace(/\/\*[\s\S]*?\*\//g, '');
-  return text.split('\n').map(l=>l.trim()).filter(Boolean).join('\n');
+async function minifyAll(script, styles, template){
+  const {terser, CleanCSS, html}=loadMinifiers();
+  const js = await terser.minify(script, {
+    ecma:2020, toplevel:false,
+    compress:{passes:2}, mangle:true, format:{comments:false},
+  });
+  const css = new CleanCSS({level:2}).minify(styles);
+  if(css.errors.length){ console.error('✘ CSS 압축 오류:', css.errors.join('\n')); process.exit(1); }
+  const page = await html.minify(template, {
+    collapseWhitespace:true, conservativeCollapse:true, removeComments:true,
+    removeRedundantAttributes:true, removeScriptTypeAttributes:true, removeStyleLinkTypeAttributes:true,
+    useShortDoctype:true, collapseBooleanAttributes:true,
+    ignoreCustomFragments:[/\{\{[A-Z]+\}\}/],   // {{STYLES}} {{SCRIPT}} 자리는 그대로 둔다
+  });
+  return {js:js.code, css:css.styles, page};
 }
 
-function build(){
+async function build(){
   const script = concatScript();
   // 구문 검사는 주석이 그대로 있는 원본 기준으로 한다 — 오류가 나면 줄 번호가 소스와 일치해야 하니까.
   try{ new Function(script); }
   catch(e){ console.error('✘ 구문 오류:', e.message); process.exit(1); }
 
-  const minScript = stripJsComments(script);
-  const minStyles = stripCssComments(read('src/styles/app.css'));
-  // 압축 후에도 구문이 멀쩡한지 한 번 더 확인한다 (혹시 있을 실수 방지)
-  try{ new Function(minScript); }
+  const {js, css, page} = await minifyAll(script, read('src/styles/app.css'), read('src/index.template.html'));
+  // 압축 후에도 구문이 멀쩡한지 한 번 더 확인한다
+  try{ new Function(js); }
   catch(e){ console.error('✘ 압축 후 구문 오류:', e.message); process.exit(1); }
 
   // replace 의 두 번째 인자를 문자열로 주면 $& 같은 패턴이 치환돼 내용이 바뀐다.
   // 함수 형태로 넘겨 원문을 그대로 삽입한다.
-  const out = read('src/index.template.html')
-    .replace('{{STYLES}}', ()=>minStyles).replace('{{SCRIPT}}', ()=>minScript);
+  const out = page.replace('{{STYLES}}', ()=>css).replace('{{SCRIPT}}', ()=>js);
 
   // GitHub Pages 는 저장소 루트의 index.html 을 그대로 서빙한다 — 결과물은 이 파일 하나다.
   fs.writeFileSync(path.join(ROOT,'index.html'), out);
 
-  console.log('✔ 빌드 완료  index.html  ' + (Buffer.byteLength(out,'utf8')/1024).toFixed(1) + 'KB');
+  const gz=require('zlib').gzipSync(out,{level:9}).length;
+  console.log('✔ 빌드 완료  index.html  ' + (Buffer.byteLength(out,'utf8')/1024).toFixed(1) + 'KB'
+    + '  (gzip ' + (gz/1024).toFixed(1) + 'KB)');
   ORDER.forEach(f=>console.log('   ' + f.padEnd(36) + (fs.statSync(path.join(ROOT,f)).size/1024).toFixed(1) + 'KB'));
 }
 
 module.exports = {ORDER, concatScript};
-if(require.main===module) build();
+if(require.main===module) build().catch(e=>{ console.error('✘ 빌드 실패:', e.message); process.exit(1); });

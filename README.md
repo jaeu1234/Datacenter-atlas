@@ -140,7 +140,7 @@ IPCC 중간 경로(SSP2-4.5)를 참고해 2035년 +1.1℃, 2050년 +2.2℃를 �
 
 ## 기술 구성
 
-- 단일 HTML 파일 (약 192KB, gzip 전송 시 약 59KB), 빌드 도구 불필요
+- 단일 HTML 파일 (약 172KB, gzip 전송 시 약 54KB) — 앱 자체는 의존성이 없고, 빌드할 때만 압축 도구(terser·clean-css·html-minifier-terser)를 씁니다
 - 외부 의존성: Leaflet 1.9.4 (CDN)
 - 실시간 기상 데이터: Open-Meteo API (API 키 불필요)
 - 레이더 차트·기울기 그래프는 SVG로 직접 구현
@@ -155,9 +155,12 @@ MIT License — 자세한 내용은 [LICENSE](LICENSE) 참고
 
 소스는 `src/` 에 나뉘어 있고, 빌드하면 단일 HTML 이 만들어집니다.
 결과물이 파일 하나라 서버 없이 `file://` 로도 열립니다.
+소스에는 주석을 그대로 두고 `index.html` 만 압축합니다. 모든 파일이 전역을 공유하므로
+최상위 함수·변수 이름은 압축해도 바뀌지 않아, 브라우저 콘솔에서 `ranked()` 처럼 그대로 부를 수 있습니다.
 
 ```bash
-node build.js      # src/ → index.html
+npm ci             # 처음 한 번: 압축 도구 설치 (package-lock.json 으로 버전 고정)
+node build.js      # src/ → index.html (압축)
 node tests/run.js  # 브라우저 없이 전체 실행 + 실측값 보존 검사 + 자체 점검 19항목
 node tests/e2e.js  # 실제 브라우저로 화면 점검 19항목 (Playwright 필요)
 ```

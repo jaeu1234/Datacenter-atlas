@@ -19,6 +19,9 @@ jobs:
       - name: 순수 로직 테스트 (tests/run.js)
         run: node tests/run.js
 
+      - name: 압축 도구 설치
+        run: npm ci
+
       - name: 빌드 (src/ -> index.html)
         run: node build.js
 
@@ -40,8 +43,9 @@ jobs:
         with:
           node-version: 20
 
-      - name: Playwright 설치
+      - name: 압축 도구·Playwright 설치
         run: |
+          npm ci
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
 
