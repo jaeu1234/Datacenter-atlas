@@ -444,7 +444,7 @@ td .n{font-family:'IBM Plex Mono',monospace;}
 /* 지금까지는 보더 선 하나로만 구획을 나눠 화면 전체가 평평해 보였다.
    주요 콘텐츠 카드에만 은은한 그림자를 줘서 배경/카드 위계를 눈으로 구분되게 한다. */
 .weights,.impact,.break-box,.sim-box,.site-cmp,.report-box,.cmp-radar,.trend-box,
-.data-panel,.corr-box,.formula-box,.mode-hint,.tab-intro,.detail,.ai-box{
+.data-panel,.formula-box,.mode-hint,.tab-intro,.detail,.ai-box{
   box-shadow:var(--shadow-card);
 }
 
@@ -500,20 +500,6 @@ section.closed > *:not(.sec-head){display:none !important;}
 }
 
 
-/* ---------- 지표 중복 보정 ---------- */
-.decorr{display:flex;align-items:center;gap:9px;margin-top:12px;font-size:var(--fs-3);
-  color:var(--muted);cursor:pointer;flex-wrap:wrap;}
-.decorr input{accent-color:var(--good);width:15px;height:15px;cursor:pointer;}
-.decorr em{font-style:normal;font-size:var(--fs-2);color:var(--dim);}
-.corr-box{margin-top:11px;background:var(--bg-2);border:1px solid var(--line);
-  border-radius:8px;padding:13px 15px;}
-.corr-title{font-family:'IBM Plex Mono',monospace;font-size:var(--fs-1);letter-spacing:0.14em;
-  text-transform:uppercase;color:var(--dim);margin-bottom:8px;}
-.corr-row{display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-3);
-  color:var(--ink);padding:4px 0;}
-.corr-r{font-family:'IBM Plex Mono',monospace;font-weight:600;}
-.corr-note{font-size:var(--fs-2);color:var(--dim);line-height:1.6;margin-top:10px;
-  padding-top:9px;border-top:1px dashed var(--line);}
 
 
 /* ---------- 데이터 연동 상태 ---------- */

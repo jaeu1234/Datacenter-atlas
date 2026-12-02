@@ -8,7 +8,7 @@ function selfTest(){
 
   // 1) 가중치 프리셋 합계
   PURPOSES.forEach(p=>{
-    const sum=FKEYS.reduce((a,k)=>a+(p.w[k]||0),0);
+    const sum=DKEYS.reduce((a,k)=>a+(p.w[k]||0),0);
     ok(`프리셋 합계 100% — ${p.name}`, sum===100, `${sum}%`);
   });
 
@@ -27,7 +27,7 @@ function selfTest(){
 
   // 4) 단위 환산 (GWh → 요금·탄소)
   const c=list[0], sim=simulate(c);
-  const expectCost = sim.annualGWh * estTariff(c.power);
+  const expectCost = sim.annualGWh * estTariff(c.raw.elecPrice);
   const expectCO2  = sim.annualGWh * estCarbonIntensity(c);
   ok('전기요금 단위 환산', Math.abs(sim.costM-expectCost)<0.01, `${sim.costM.toFixed(1)}M`);
   ok('탄소배출 단위 환산', Math.abs(sim.tonsCO2-expectCO2)<1, `${Math.round(sim.tonsCO2)}t`);
@@ -42,7 +42,7 @@ function selfTest(){
   ok('지점 국가명이 모두 매칭', bad.length===0, bad.join(','));
 
   // 6) 데이터 무결성
-  ok('모든 국가에 8개 지표 존재',
+  ok('모든 국가에 16개 지표 존재',
      RANKED_SET.every(c=>FKEYS.every(k=>typeof c[k]==='number')));
   ok('기온·탄소 원자료 존재',
      RANKED_SET.every(c=>typeof c.tc==='number'&&typeof c.ci==='number'));
@@ -53,9 +53,9 @@ function selfTest(){
 
   // 8) 캐시 무효화
   const s1=ranked()[0].score;
-  const keep=weights.temp; weights.temp=0; invalidateRank();
+  const keep=weights.cool; weights.cool=0; invalidateRank();
   const s2=ranked()[0].score;
-  weights.temp=keep; invalidateRank();
+  weights.cool=keep; invalidateRank();
   ok('가중치 변경 시 순위 캐시 갱신', s1!==s2);
 
   console.log(`%c[Atlas 자체 점검] 통과 ${pass} / 실패 ${fail}`,

@@ -27,13 +27,13 @@ function shift(a,b){
 let sliderEls={}, valueEls={}, dragBefore=null, recalcRaf=null;
 
 function buildWeights(){
-  elWeights.innerHTML=FACTORS.map(f=>`
+  elWeights.innerHTML=DOMAINS.map(d=>`
     <div class="w-row">
-      <label><span>${f.label}</span><b data-v="${f.key}">${weights[f.key]}%</b></label>
-      <input type="range" min="0" max="45" step="1" value="${weights[f.key]}" data-k="${f.key}"
-             aria-label="${f.label} 가중치" aria-valuemin="0" aria-valuemax="45"
-             aria-valuenow="${weights[f.key]}" aria-valuetext="${weights[f.key]}퍼센트">
-      <div class="w-hint">${f.up}</div>
+      <label><span>${d.label}</span><b data-v="${d.id}">${weights[d.id]}%</b></label>
+      <input type="range" min="0" max="70" step="1" value="${weights[d.id]}" data-k="${d.id}"
+             aria-label="${d.label} 가중치" aria-valuemin="0" aria-valuemax="70"
+             aria-valuenow="${weights[d.id]}" aria-valuetext="${weights[d.id]}퍼센트">
+      <div class="w-hint">${d.up}</div>
     </div>`).join('');
 
   elWeights.querySelectorAll('input[type=range]').forEach(r=>{
@@ -65,7 +65,7 @@ function buildWeights(){
   });
 }
 function syncWeights(){
-  FKEYS.forEach(k=>{
+  DKEYS.forEach(k=>{
     if(sliderEls[k]) sliderEls[k].value=weights[k];
     if(valueEls[k]) valueEls[k].textContent=weights[k]+'%';
   });
@@ -80,8 +80,8 @@ function renderImpact(){
       '최소 한 개 항목의 가중치를 올려야 점수가 계산됩니다. 목적 프리셋을 누르면 기본값으로 되돌아갑니다.';
     return;
   }
-  const top=FACTORS.reduce((a,f)=>weights[f.key]>weights[a.key]?f:a);
-  const share=(weights[top.key]/(totalWeight()||1)*100).toFixed(0);
+  const top=DOMAINS.reduce((a,d)=>weights[d.id]>weights[a.id]?d:a);
+  const share=(weights[top.id]/(totalWeight()||1)*100).toFixed(0);
   let sh='';
   if(lastShift) sh=` 방금 조정으로 <span class="up">${lastShift.up.n} ▲${lastShift.up.d}</span>,
     <span class="down">${lastShift.down.n} ▼${Math.abs(lastShift.down.d)}</span> 순위가 움직였습니다.`;
@@ -137,22 +137,23 @@ const SERIES_COLORS=['#57C7E8','#8B7FE8','#5B8DEF','#4FC9C0','#C77DEE'];
 // 5개국을 한꺼번에 비교하면 색만으로는(특히 파랑·보라 계열끼리) 구분하기 어려워,
 // 선 굵기·점선 패턴도 함께 달리해 색이 비슷해도 어떤 선인지 구분할 수 있게 한다.
 const SERIES_DASH=['','5 4','1.5 3','8 3 1.5 3','2 2'];
-function radar(items,size=240){
-  const cx=size/2,cy=size/2,R=size/2-36,n=FACTORS.length;
+// axes 는 {key,label} 배열 — 개요에서는 영역(5개), 국가 하나만 볼 때도 영역 단위로 그린다.
+function radar(items,size=240,axes=DOMAINS){
+  const cx=size/2,cy=size/2,R=size/2-36,n=axes.length;
   const pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/n;return [cx+Math.cos(a)*r,cy+Math.sin(a)*r];};
   let g='';
-  [0.25,0.5,0.75,1].forEach(f=>{g+=`<polygon points="${FACTORS.map((_,i)=>pt(i,R*f).join(',')).join(' ')}" fill="none" stroke="rgba(133,178,224,0.18)"/>`;});
-  FACTORS.forEach((_,i)=>{const[x,y]=pt(i,R);g+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="rgba(133,178,224,0.18)"/>`;});
+  [0.25,0.5,0.75,1].forEach(f=>{g+=`<polygon points="${axes.map((_,i)=>pt(i,R*f).join(',')).join(' ')}" fill="none" stroke="rgba(133,178,224,0.18)"/>`;});
+  axes.forEach((_,i)=>{const[x,y]=pt(i,R);g+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="rgba(133,178,224,0.18)"/>`;});
   items.forEach((c,si)=>{
     const col=SERIES_COLORS[si%SERIES_COLORS.length], dash=SERIES_DASH[si%SERIES_DASH.length];
-    g+=`<polygon points="${FACTORS.map((f,i)=>pt(i,R*c[f.key]/100).join(',')).join(' ')}"
+    g+=`<polygon points="${axes.map((a,i)=>pt(i,R*c[a.key||a.id]/100).join(',')).join(' ')}"
         fill="${col}22" stroke="${col}" stroke-width="2.4" stroke-dasharray="${dash}"/>`;
-    if(items.length===1) FACTORS.forEach((f,i)=>{const[x,y]=pt(i,R*c[f.key]/100);
+    if(items.length===1) axes.forEach((a,i)=>{const[x,y]=pt(i,R*c[a.key||a.id]/100);
       g+=`<circle cx="${x}" cy="${y}" r="3" fill="${col}"/>`;});
   });
-  FACTORS.forEach((f,i)=>{const[x,y]=pt(i,R+16);
+  axes.forEach((a,i)=>{const[x,y]=pt(i,R+16);
     const an=Math.abs(x-cx)<6?'middle':(x>cx?'start':'end');
-    g+=`<text x="${x}" y="${y+4}" style="fill:var(--muted)" font-size="9.5" text-anchor="${an}">${f.label}</text>`;});
+    g+=`<text x="${x}" y="${y+4}" style="fill:var(--muted)" font-size="9.5" text-anchor="${an}">${a.label}</text>`;});
   return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size}px">${g}</svg>`;
 }
 let dScore=null,dStars=null,dVerdict=null;
@@ -160,7 +161,7 @@ function buildDetail(){
   const c=ranked().find(x=>x.n===selected); if(!c) return;
   const real=sitesInCountry(c.n);
   elDetail.innerHTML=`
-    <div class="radar-wrap">${radar([c])}<div style="font-size:11.5px;color:var(--dim)">8개 항목 프로필</div></div>
+    <div class="radar-wrap">${radar([c])}<div style="font-size:11.5px;color:var(--dim)">5개 영역 프로필</div></div>
     <div><h3>${c.n}</h3>
     <div style="color:var(--muted);font-size:12.5px;margin-top:3px">${c.region} · ${
       real.length?`${real.length}개 지점 운영 중`:'신규 설치 후보지'}</div>
@@ -191,7 +192,7 @@ function updateDetailScore(){
   const grade=c.score>=85?'매우 우수한 입지':c.score>=65?'양호한 입지':'보완이 필요한 입지';
   dVerdict.innerHTML=`<b>${grade}</b>입니다. 강점은 ${s.slice(0,2).map(f=>f.label).join(', ')}이고,
     ${s.slice(-2).reverse().map(f=>f.label).join(', ')}이 상대적으로 약합니다.`;
-  renderBreakdown();   // 8개 항목뿐이라 가볍다
+  renderBreakdown();   // 영역 5개뿐이라 가볍다
 }
 
 // 문장 생성·지점 비교·시뮬레이터는 비용이 크므로 드래그가 끝났을 때만 실행한다
@@ -375,7 +376,7 @@ function renderCompareTable(full=true){
     <thead><tr><th>항목</th>${sel.map(c=>`<th>${c.n}</th>`).join('')}</tr></thead><tbody>
     ${FACTORS.map(f=>{
       const best=Math.max(...sel.map(c=>c[f.key]));
-      return `<tr><td>${f.label} <span class="wpct" data-k="${f.key}" style="color:var(--dim);font-size:11px">${weights[f.key]}%</span></td>
+      return `<tr><td>${f.label} <span class="wpct" data-k="${f.key}" style="color:var(--dim);font-size:11px">${DLABEL[f.domain]} ${weights[f.domain]}%</span></td>
         ${sel.map(c=>`<td class="${c[f.key]===best?'win':''}"><span class="n">${c[f.key]}</span></td>`).join('')}</tr>`;
     }).join('')}
     <tr><td>총점</td>${sel.map(c=>`<td class="${c.score===Math.max(...sel.map(x=>x.score))?'win':''}">
@@ -403,19 +404,20 @@ function buildReport(){
     ?` (전지구 평균기온 +${ERAS[era].dt}°C, 위도별 증폭 적용 — 북극권 ×1.9 / 중위도 ×1.1 / 열대 ×0.75)`:''}`);
   L.push(`- 종합 점수: **${c.score.toFixed(1)} / 100** (전체 ${list.length}개국 중 ${rank}위)`,'');
   L.push('## 0. 분석 방법','');
-  L.push(`- 기온 점수는 대표 지점의 **연평균 기온(°C) 실측값**을 정규화해 산출했습니다 (${c.tc}°C → ${c.temp}점).`);
+  L.push(`- 기온 점수는 대표 지점의 **연평균 기온(°C) 실측값**을 정규화해 산출했습니다 (${c.raw.tempC}°C → ${c.tempC.toFixed(0)}점).`);
   L.push(`- 탄소배출 계산에는 재생에너지 비율이 아니라 **실제 계통 탄소집약도 ${c.ci} gCO₂/kWh**를 사용했습니다.`);
-  L.push(`- 지표 중복 보정: ${decorrelate?'적용 (상관 0.5 초과분만큼 유효 가중치 축소)':'미적용'}`);
+  L.push(`- 5개 영역(전력·냉각·네트워크·안정성·경제)의 16개 지표를 각각 100점/0점 기준 사이에서 선형 환산한 뒤,
+    영역 내 비중으로 영역 점수를, 영역 가중치로 최종 점수를 계산했습니다.`);
   L.push('');
   methodologyTable().forEach(r=>L.push(r));
   L.push('');
   L.push('> 추정값 항목은 무료 공개 API가 없어 보고서·통계를 참고해 배정한 값입니다. 실측이 아닙니다.','');
   L.push('## 1. 항목별 점수','');
-  L.push('| 항목 | 가중치 | 원자료 | 점수 | 평가 근거 | 출처 |');
-  L.push('|---|---:|---:|---:|---|---|');
+  L.push('| 영역 | 항목 | 영역 내 비중 | 원자료 | 점수 | 평가 근거 | 출처 |');
+  L.push('|---|---|---:|---:|---:|---|---|');
   FACTORS.forEach(f=>{
     const rv=rawText(c,f.key) || '배정값';
-    L.push(`| ${f.label} | ${weights[f.key]}% | ${rv} | ${c[f.key]} | ${reasonOf(f.key,c[f.key])} | ${SOURCES[f.key].n} |`);
+    L.push(`| ${DLABEL[f.domain]} | ${f.label} | ${(f.share*100).toFixed(0)}% | ${rv} | ${c[f.key]} | ${reasonOf(f.key,c[f.key])} | ${SOURCES[f.key].n} |`);
   });
   L.push('');
   L.push('## 2. 추천 근거','');
@@ -463,28 +465,36 @@ function buildReport(){
   L.push('8. IPCC, *AR6 Synthesis Report* (SSP2-4.5 시나리오). https://www.ipcc.ch/report/ar6/syr/');
   L.push('');
   L.push(`> 생성 일시: ${new Date().toLocaleString('ko-KR')}`);
-  L.push(`> 사용한 가중치: ${FACTORS.map(f=>`${f.label} ${weights[f.key]}%`).join(', ')}`);
+  L.push(`> 사용한 가중치: ${DOMAINS.map(d=>`${d.label} ${weights[d.id]}%`).join(', ')}`);
   L.push('> 본 보고서의 수치는 학습용 모델 값이며, 실제 투자 판단에는 각 기관의 원자료 확인이 필요합니다.');
   return L.join('\n');
 }
 // 두 보고서가 같은 문구를 쓰도록 방법론 표를 한 곳에서 만든다
 const CONVERSION_NOTE = {
-  temp :'연평균 기온(°C)을 −5°C=100점, 30°C=5점으로 선형 변환',
-  power:'공개 전력 단가 통계를 참고한 배정값',
-  renew:'발전량 중 재생에너지 비율(%)을 그대로 점수화',
-  grid :'송배전 손실률(%)이 낮을수록 고득점',
-  water:'물 스트레스 등급을 참고한 배정값',
-  net  :'인구 100명당 초고속 인터넷 가입 수를 45=100점 기준으로 환산',
-  risk :'WorldRiskIndex 등급을 참고한 배정값',
-  land :'1인당 GDP가 높을수록 토지비 부담이 크다고 보아 역방향 환산',
+  elecPrice:'산업용 전기요금(¢/kWh)을 5¢=100점, 15¢=0점으로 선형 변환',
+  outage   :'연간 정전 시간(분)을 10분=100점, 300분=0점으로 선형 변환',
+  renewPct :'발전량 중 재생에너지 비율(%)을 그대로 점수화',
+  tempC    :'연평균 기온(°C)을 5℃=100점, 25℃=0점으로 선형 변환',
+  freecool :'외기냉각 가능 시간 비율(%)을 80%=100점, 10%=0점으로 선형 변환',
+  humidity :'연평균 상대습도(%) — 40~60%가 100점, 그 밖은 20%·80%쪽으로 갈수록 0점',
+  waterWRI :'물 스트레스(0~5)를 1=100점, 4=0점으로 선형 변환',
+  cableDist:'해저케이블 상륙지점 거리(km)를 50km=100점, 1000km=0점으로 선형 변환',
+  netSpeed :'평균 인터넷 속도(Mbps)를 200=100점, 30=0점으로 선형 변환',
+  dcDensity:'반경 100km 내 데이터센터 수를 50개=100점, 0개=0점으로 선형 변환',
+  wri      :'World Risk Index를 5=100점, 30=0점으로 선형 변환',
+  quakes   :'규모 5+ 지진(30년)을 0회=100점, 50회=0점으로 선형 변환',
+  wgi      :'정치 안정성 지수를 1.0=100점, −1.0=0점으로 선형 변환',
+  landPrice:'산업용지 가격($/㎡)을 $100=100점, $1000=0점으로 선형 변환',
+  buildCost:'건설비($/W)를 $8=100점, $14=0점으로 선형 변환',
+  taxBreak :'세금 감면 유무를 있음=100점, 없음=0점으로 환산',
 };
 function methodologyTable(){
-  const L=['| 항목 | 상태 | 출처 | 변환 방식 |','|---|---|---|---|'];
+  const L=['| 영역 | 항목 | 상태 | 출처 | 변환 방식 |','|---|---|---|---|---|'];
   FACTORS.forEach(f=>{
     const d=dataStatus[f.key];
     const st = d.status==='real' ? '실측 연동'
              : d.status==='fail' ? '연동 실패(추정값)' : '추정값';
-    L.push(`| ${f.label} | ${st}${d.year?` (${d.year})`:''} | ${d.src} | ${CONVERSION_NOTE[f.key]||''} |`);
+    L.push(`| ${DLABEL[f.domain]} | ${f.label} | ${st}${d.year?` (${d.year})`:''} | ${d.src} | ${CONVERSION_NOTE[f.key]||''} |`);
   });
   return L;
 }
@@ -587,7 +597,7 @@ function renderSources(){
 */
 function refresh(scope='weights'){
   invalidateRank();
-  if(scope==='data'){ _corr=null; _cuts=null; }
+  if(scope==='data'){ _cuts=null; }
 
   // 1) 가벼운 갱신 — 드래그 중에도 매 프레임 안전한 것들
   updateRankList();
@@ -608,7 +618,7 @@ function refresh(scope='weights'){
 
   // 3) 원본 데이터가 바뀐 경우에만 필요한 것들
   if(scope==='data'){
-    renderDataPanel(); renderCorr(); renderSources();
+    renderDataPanel(); renderSources();
     gridCells=null; gridRects=null; gridLayer.clearLayers();
     if(filterMode!=='off') paintGrid();
   }

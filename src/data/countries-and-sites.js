@@ -1,16 +1,59 @@
-/* ============ 1. 데이터 ============ */
+/* ============ 1. 데이터 ============
+   "데이터센터 입지 선정 알고리즘" 문서(5개 영역·16개 지표, 선형 환산식)를 그대로 구현한다.
+   DOMAINS 는 사용자가 조절하는 영역 가중치(전력·냉각·네트워크·안정성·경제), FACTORS 는 그
+   아래 16개 지표다. 각 지표는 100점 기준(hi)·0점 기준(lo) 사이를 선형으로 환산하고
+   (hi<lo 인 지표는 "낮을수록 좋음"을 뜻한다), 영역 안에서는 share(영역 내 비중)로 가중합해
+   영역 점수를, 영역 점수는 DOMAINS 의 가중치로 다시 가중합해 최종 점수를 만든다. */
+const DOMAINS = [
+  {id:'power',   label:'전력',     w:30, up:'높이면 <b>전기요금이 싸고 정전이 드문 나라</b>가 유리해집니다.'},
+  {id:'cool',    label:'냉각',     w:25, up:'높이면 <b>서늘하고 외기 냉방이 가능한 나라</b>가 유리해집니다.'},
+  {id:'network', label:'네트워크', w:20, up:'높이면 <b>해저케이블·통신 허브에 가까운 나라</b>가 유리해집니다.'},
+  {id:'stability',label:'안정성',  w:15, up:'높이면 <b>재해·지진이 적고 정치가 안정된 나라</b>가 유리해집니다.'},
+  {id:'economy', label:'경제',     w:10, up:'높이면 <b>부지·건설비가 싼 나라</b>가 유리해집니다.'},
+];
+const DKEYS = DOMAINS.map(d=>d.id);
+const DLABEL = Object.fromEntries(DOMAINS.map(d=>[d.id,d.label]));
+
 const FACTORS = [
-  {key:'temp', label:'기후·냉각',   w:18, up:'높이면 <b>서늘한 고위도 국가</b>가 유리해집니다.'},
-  {key:'power',label:'전력 비용',   w:18, up:'높이면 <b>전기가 싼 나라</b>가 유리해집니다.'},
-  {key:'renew',label:'재생에너지',  w:14, up:'높이면 <b>수력·풍력 비중이 큰 나라</b>가 유리해집니다.'},
-  {key:'grid', label:'전력망 안정성',w:14, up:'높이면 <b>전력 공급이 안정적인 나라</b>가 유리해집니다.'},
-  {key:'water',label:'냉각 수자원', w:9,  up:'높이면 <b>물이 풍부한 나라</b>가 유리해집니다. 사막 지역이 크게 불리해집니다.'},
-  {key:'net',  label:'인터넷 인프라',w:9,  up:'높이면 <b>통신 허브 국가</b>가 유리해집니다.'},
-  {key:'risk', label:'재해 위험',   w:9,  up:'높이면 <b>지진·태풍이 드문 나라</b>가 유리해집니다.'},
-  {key:'land', label:'토지 비용',   w:9,  up:'높이면 <b>땅값이 싼 넓은 나라</b>가 유리해집니다.'},
+  {key:'elecPrice',domain:'power',  share:0.40,hi:5,  lo:15,  label:'산업용 전기요금',unit:'¢/kWh'},
+  {key:'outage',   domain:'power',  share:0.30,hi:10, lo:300, label:'연간 정전 시간', unit:'분/년'},
+  {key:'renewPct', domain:'power',  share:0.30,hi:80, lo:0,   label:'재생에너지 비율',unit:'%'},
+  {key:'tempC',    domain:'cool',   share:0.35,hi:5,  lo:25,  label:'연평균 기온',   unit:'℃'},
+  {key:'freecool', domain:'cool',   share:0.30,hi:80, lo:10,  label:'외기냉각 가능 비율',unit:'%'},
+  {key:'humidity', domain:'cool',   share:0.15,hi:null,lo:null,label:'연평균 상대습도',unit:'%',special:'humidity'},
+  {key:'waterWRI', domain:'cool',   share:0.20,hi:1,  lo:4,   label:'물 스트레스(WRI)',unit:'0~5'},
+  {key:'cableDist',domain:'network',share:0.40,hi:50, lo:1000,label:'해저케이블 상륙 거리',unit:'km'},
+  {key:'netSpeed', domain:'network',share:0.30,hi:200,lo:30,  label:'평균 인터넷 속도',unit:'Mbps'},
+  {key:'dcDensity',domain:'network',share:0.30,hi:50, lo:0,   label:'반경 100km 내 데이터센터 수',unit:'개'},
+  {key:'wri',      domain:'stability',share:0.40,hi:5,lo:30,  label:'World Risk Index',unit:'점'},
+  {key:'quakes',   domain:'stability',share:0.30,hi:0, lo:50, label:'규모 5+ 지진(30년)',unit:'회'},
+  {key:'wgi',      domain:'stability',share:0.30,hi:1.0,lo:-1.0,label:'정치 안정성(WGI)',unit:'지수'},
+  {key:'landPrice',domain:'economy',share:0.40,hi:100,lo:1000,label:'산업용지 가격',unit:'$/㎡'},
+  {key:'buildCost',domain:'economy',share:0.40,hi:8,  lo:14,  label:'건설비',       unit:'$/W'},
+  {key:'taxBreak', domain:'economy',share:0.20,hi:100,lo:0,   label:'세금 감면',     unit:'유무'},
 ];
 const FKEYS = FACTORS.map(f=>f.key);
 const FLABEL = Object.fromEntries(FACTORS.map(f=>[f.key,f.label]));
+const FBY_DOMAIN = Object.fromEntries(DKEYS.map(d=>[d, FACTORS.filter(f=>f.domain===d)]));
+
+// 지표점수 = (값 − 0점 기준) ÷ (100점 기준 − 0점 기준) × 100, 0~100으로 자르고 정수로 반올림한다.
+// hi<lo 인 지표(전기요금·정전시간·기온·물스트레스·해저케이블 거리·지진·건설비)는
+// 값이 작을수록 좋다는 뜻이고, 식 자체는 그대로 적용된다(분모·분자 부호가 같이 뒤집힌다).
+function indScore(raw, hi, lo){
+  if(typeof raw!=='number' || isNaN(raw)) return 0;
+  return Math.round(Math.max(0, Math.min(100, (raw-lo)/(hi-lo)*100)));
+}
+// 습도만 "40~60%가 가장 좋고 양쪽으로 멀어질수록 나빠지는" 특수 규칙을 쓴다.
+function humidityScore(h){
+  if(typeof h!=='number' || isNaN(h)) return 0;
+  if(h>=40 && h<=60) return 100;
+  return h<40 ? indScore(h,40,20) : indScore(h,60,80);
+}
+function factorScore(c,f){ return f.special==='humidity' ? humidityScore(c[f.key]) : indScore(c[f.key], f.hi, f.lo); }
+// 영역 점수 = Σ(지표점수 × 영역 내 비중). 최종 점수 = Σ(영역 점수 × 영역 가중치) ÷ 가중치 합.
+function domainScore(c, domainId){
+  return FBY_DOMAIN[domainId].reduce((a,f)=>a+factorScore(c,f)*f.share, 0);
+}
 
 // rank:true → 순위·비교에 등장 / rank:false → 지도 색상 계산에만 사용하는 보조 기준점
 const DATA = [
@@ -457,22 +500,72 @@ const SITES = [
   {co:'Meta',pl:'DeKalb',ct:'미국',lat:41.9295,lng:-88.7504},
 ].map((s,i)=>({...s,id:i+1}));
 
+/* ---- 새 알고리즘(16개 지표)의 원자료 ----
+   기존 8개 지표(temp/power/renew/grid/water/net/risk/land)는 이미 68개국에 걸쳐
+   보정된 0~100 점수라, 선형 변환으로 새 지표 단위(¢/kWh·분/년·℃·km·$/㎡ 등)로
+   되돌릴 수 있는 것은 전부 그렇게 구했다. 기존 자료에 대응점이 없는 지표(상대습도·
+   해저케이블 거리·지진·정치안정성·세금감면)만 새로 추정했고, "반경 100km 데이터센터
+   수"는 SITES 좌표를 직접 세어 계산한다 — 전부 "학습용 추정값"이며 실측이 아니다. */
+const LANDLOCKED = new Set(['스위스','오스트리아','헝가리','체코','룩셈부르크','벨라루스',
+  '몽골','카자흐스탄','우즈베키스탄','차드','니제르','말리','파라과이','볼리비아']);
+const HIGH_SEISMIC = new Set(['일본','대만','인도네시아','필리핀','칠레','뉴질랜드','튀르키예',
+  '멕시코','파푸아뉴기니','과테말라']);
+const MED_SEISMIC = new Set(['미국','중국','그리스','이탈리아','이란','파키스탄','콜롬비아',
+  '페루','아르헨티나','인도']);
+const WGI_HIGH = new Set(['아이슬란드','노르웨이','핀란드','스웨덴','덴마크','스위스','뉴질랜드',
+  '싱가포르','캐나다','아일랜드','네덜란드','룩셈부르크','독일','오스트리아','호주','일본',
+  '대한민국','영국']);
+const WGI_LOW = new Set(['수단','차드','니제르','말리','이라크','리비아','베네수엘라','미얀마',
+  '파키스탄','나이지리아','러시아','벨라루스','이란','에티오피아']);
+
+DATA.forEach(c=>{
+  // 전력 — 전기요금·정전시간은 기존 power/grid 점수(0~100, 높을수록 좋음)를 역산한다
+  c.elecPrice = +(15 - (c.power/100)*10).toFixed(2);           // 100점→5¢, 0점→15¢
+  c.outage    = Math.round(300 - (c.grid/100)*290);            // 100점→10분, 0점→300분
+  c.renewPct  = c.renew;                                       // 이미 %다
+
+  // 냉각 — 기온은 그대로, 외기냉각 비율은 기존 기온 점수를 재사용, 물스트레스는 water 역변환
+  c.tempC    = c.tc;
+  c.freecool = Math.max(0, Math.min(100, c.temp));
+  c.waterWRI = +((100-c.water)/100*5).toFixed(2);
+  // 상대습도는 대응 자료가 없어 새로 추정한다: 덥고 물이 부족하면 건조(사막), 물이
+  // 아주 풍부하면 습하다고 본 거친 근사다.
+  c.humidity = Math.round(Math.max(15, Math.min(90,
+    55 + Math.max(0,c.tc-22)*1.1 - Math.max(0,35-c.water)*0.9 + Math.max(0,c.water-70)*0.3)));
+
+  // 네트워크 — 인터넷 속도는 기존 net 점수를 재스케일, 해저케이블 거리는 새로 추정한다
+  // (내륙국은 이웃나라 통신망을 경유해야 하므로 더 멀다고 가정)
+  c.netSpeed = Math.round(30 + (c.net/100)*170);               // 100점→200Mbps, 0점→30Mbps
+  c.cableDist = LANDLOCKED.has(c.n)
+    ? Math.round(600 - Math.min(300, c.net*2))
+    : Math.round(Math.max(20, 400 - c.net*3.8));
+  // dcDensity(반경 100km 내 데이터센터 수)는 SITES 정의 이후 아래에서 직접 센다
+
+  // 안정성 — WorldRiskIndex는 기존 risk 점수를 역산하고, 지진·정치안정성은 새로 배정한다
+  c.wri = +(30 - (c.risk/100)*25).toFixed(1);                  // 100점→5, 0점→30
+  c.quakes = HIGH_SEISMIC.has(c.n) ? 32 : MED_SEISMIC.has(c.n) ? 12 : 2;
+  c.wgi = WGI_HIGH.has(c.n) ? 1.6 : WGI_LOW.has(c.n) ? -1.1 : +((c.risk-50)/50).toFixed(2);
+
+  // 경제 — 토지가격·건설비는 기존 land/power 점수를 재스케일하고, 세금감면은 이미
+  // 데이터센터를 유치한 나라라면 유치 인센티브가 있다고 가정한다
+  c.landPrice = Math.round(1000 - (c.land/100)*900);           // 100점→$100/㎡, 0점→$1000/㎡
+  c.buildCost = +(14 - ((c.power+c.land)/200)*6).toFixed(2);   // 평균 100점→$8/W, 0점→$14/W
+  c.taxBreak = c.dc ? 100 : 0;
+});
+DATA.forEach(c=>{
+  c.dcDensity = SITES.filter(s=>hav({lat:c.lat,lng:c.lng},{lat:s.lat,lng:s.lng})<=100).length;
+});
+
+// 문서 6절 "민감도 분석"의 가중치 시나리오 4종. 영역 내 비중(FACTORS 의 share)은
+// 알고리즘 설계값으로 고정이고, 사용자가 조절하는 것은 이 5개 영역 가중치뿐이다.
 const PURPOSES = [
-  {id:'balanced',name:'기본 (균형)',w:{temp:18,power:18,renew:14,grid:14,water:9,net:9,risk:9,land:9},
-   why:'특정 목적을 정하지 않고 8개 항목을 고르게 반영합니다.'},
-  {id:'ai',name:'AI 학습용',w:{temp:22,power:24,renew:9,grid:16,water:9,net:7,risk:7,land:6},
-   why:'AI 학습은 며칠씩 쉬지 않고 돌아가 전력 소비가 크고 발열이 심합니다. 전기요금과 냉각 조건이 결정적입니다.'},
-  {id:'gpu',name:'GPU 클러스터',w:{temp:24,power:22,renew:8,grid:20,water:12,net:6,risk:5,land:3},
-   why:'GPU 랙은 일반 서버의 5~10배 열을 냅니다. 냉각과 전력망 용량, 그리고 수냉에 쓸 물이 함께 필요합니다.'},
-  {id:'hpc',name:'HPC (슈퍼컴퓨팅)',w:{temp:22,power:20,renew:8,grid:22,water:12,net:8,risk:5,land:3},
-   why:'대규모 병렬 연산은 순간 전력 변동이 커서 계통 안정성이 특히 중요합니다.'},
-  {id:'cloud',name:'클라우드 서비스',w:{temp:11,power:13,renew:7,grid:18,water:8,net:26,risk:11,land:6},
-   why:'이용자에게 응답을 빨리 돌려주는 것이 핵심이라 통신 인프라와 무중단 운영이 우선입니다.'},
-  {id:'green',name:'친환경 · 저탄소',w:{temp:16,power:9,renew:34,grid:13,water:10,net:5,risk:7,land:6},
-   why:'RE100·탄소중립 목표를 맞추려면 재생에너지 비율이 가장 중요합니다.'},
-  {id:'cost',name:'비용 절감',w:{temp:16,power:29,renew:4,grid:11,water:10,net:5,risk:5,land:20},
-   why:'운영비의 대부분은 전기요금이고, 초기 투자에서는 부지 비용이 큽니다.'},
-  {id:'latency',name:'초저지연',w:{temp:7,power:9,renew:4,grid:18,water:8,net:37,risk:11,land:6},
-   why:'금융 거래·실시간 게임처럼 지연시간이 곧 서비스 품질인 경우입니다.'},
+  {id:'balanced',name:'기본',w:{power:30,cool:25,network:20,stability:15,economy:10},
+   why:'전력 30%·냉각 25%·네트워크 20%·안정성 15%·경제 10%, 문서가 제시한 기본 가중치입니다.'},
+  {id:'power',name:'전력 중시',w:{power:50,cool:20,network:10,stability:10,economy:10},
+   why:'AI 학습·GPU 클러스터처럼 전력 소비와 발열이 큰 용도에서는 전기요금·정전시간·재생에너지 비중을 가장 크게 둡니다.'},
+  {id:'network',name:'네트워크 중시',w:{power:20,cool:15,network:40,stability:15,economy:10},
+   why:'지연시간이 서비스 품질인 경우, 해저케이블 거리·인터넷 속도·주변 데이터센터 밀집도를 가장 크게 둡니다.'},
+  {id:'equal',name:'모두 동일',w:{power:20,cool:20,network:20,stability:20,economy:20},
+   why:'다섯 영역에 같은 가중치를 두어, 특정 목적에 치우치지 않은 기준선으로 비교합니다.'},
 ];
 

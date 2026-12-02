@@ -188,10 +188,12 @@ function buildGrid(){
     if(nearestSea(cLat,cLng) < dist) continue;  // 바다에 더 가까우면 제외
     const rem=Math.max(0,Math.min(1,(dist-400)/1600));
     const cellTC = ref.tc + (estTemp(cLat) - estTemp(ref.lat));   // 지점 평가와 동일한 규칙
-    const m={lat:cLat, tc:cellTC, ci:ref.ci, temp:tempScore(cellTC),
-             power:ref.power, renew:ref.renew, water:ref.water,
-      grid:Math.round(ref.grid*(1-rem*0.45)), net:Math.round(ref.net*(1-rem*0.55)),
-      risk:ref.risk, land:Math.round(Math.min(100,ref.land+rem*10))};
+    // 기준 국가의 원자료를 그대로 물려받고, 기온만 이 칸의 위도로 다시 보정한다.
+    // 허브에서 먼 칸은 지점 평가와 같은 규칙으로 통신·전력·토지 원자료를 깎는다.
+    const m={...ref, lat:cLat, tc:cellTC, tempC:cellTC, freecool:tempScore(cellTC),
+      netSpeed:Math.round(ref.netSpeed*(1-rem*0.55)),
+      outage:Math.round(ref.outage*(1+rem*0.9)),
+      landPrice:Math.round(Math.max(50, ref.landPrice*(1-rem*0.35)))};
     gridCells.push({bounds:[[lat,lng],[lat+LA,lng+LO]],m});
   }
   return gridCells;
@@ -200,9 +202,13 @@ const heat = v => v>=85?'#2E9E63' : v>=75?'#68B85C' : v>=65?'#C9B23E' : v>=55?'#
 const cellValue = (m,mode) => {
   // 탄소집약도는 낮을수록 좋으므로 점수로 뒤집어 표시한다
   if(mode==='carbon') return Math.max(5, Math.min(100, Math.round(100 - (m.ci||500)/7.5)));
-  if(mode!=='total') return mval(m,mode);
-  const w=effectiveWeights(), tw=effTotal()||1;
-  return FKEYS.reduce((a,k)=>a+mval(m,k)*w[k],0)/tw;
+  const adj=adjustedRaw(m);
+  if(mode==='total'){
+    const tw=totalWeight()||1;
+    return DKEYS.reduce((a,d)=>a+domainScore(adj,d)*weights[d],0)/tw;
+  }
+  const f=FACTORS.find(x=>x.key===mode);
+  return f ? factorScore(adj,f) : 0;
 };
 
 function gridVis(){
@@ -311,13 +317,13 @@ function renderSiteFilter(){
 function whyHere(x){
   const r=siteEval(x);
   const m=r.m, reasons=[];
-  if(m.temp>=70) reasons.push('연평균 기온이 낮아 외기 냉방으로 냉각비를 크게 아낄 수 있습니다');
-  if(m.power>=75) reasons.push('전력 단가가 낮아 장기 운영비가 유리합니다');
-  if(m.renew>=70) reasons.push('재생에너지 비중이 높아 탄소중립 목표에 부합합니다');
-  if(m.net>=88) reasons.push('해저케이블·백본이 밀집해 지연시간이 짧고 이용자 접근성이 좋습니다');
-  if(m.grid>=88) reasons.push('전력망이 안정적이라 무중단 운영에 유리합니다');
-  if(m.land>=75) reasons.push('부지 비용이 낮아 대규모 캠퍼스를 조성하기 좋습니다');
-  if(m.risk>=85) reasons.push('지진·태풍 위험이 낮습니다');
+  if(m.tempC>=70) reasons.push('연평균 기온이 낮아 외기 냉방으로 냉각비를 크게 아낄 수 있습니다');
+  if(m.elecPrice>=75) reasons.push('전력 단가가 낮아 장기 운영비가 유리합니다');
+  if(m.renewPct>=70) reasons.push('재생에너지 비중이 높아 탄소중립 목표에 부합합니다');
+  if(m.cableDist>=80 && m.netSpeed>=75) reasons.push('해저케이블·통신 인프라가 가까워 지연시간이 짧고 이용자 접근성이 좋습니다');
+  if(m.outage>=88) reasons.push('정전이 드물어 무중단 운영에 유리합니다');
+  if(m.landPrice>=75) reasons.push('부지 비용이 낮아 대규모 캠퍼스를 조성하기 좋습니다');
+  if(m.wri>=85 && m.quakes>=85) reasons.push('지진·재해 위험이 낮습니다');
   if(!reasons.length) reasons.push('개별 지표보다 시장 접근성과 기존 인프라를 우선한 선택으로 보입니다');
   const weak=FKEYS.map(k=>({k,v:m[k]})).sort((a,b)=>a.v-b.v)[0];
   return {reasons:reasons.slice(0,3), weak, total:r.total};
@@ -355,11 +361,12 @@ function siteEval(s){
     s._est=s._ref.tc + (estTemp(s.lat) - estTemp(s._ref.lat));
   }
   const ref=s._ref, est=s._est;
-  const raw={lat:s.lat,temp:tempScore(est),power:ref.power,renew:ref.renew,grid:ref.grid,
-             water:ref.water,net:ref.net,risk:ref.risk,land:ref.land};
-  const m={}; FKEYS.forEach(k=>m[k]=mval(raw,k));
-  const w=effectiveWeights(), tw=effTotal()||1;
-  const total=FKEYS.reduce((a,k)=>a+m[k]*w[k],0)/tw;
+  // 기온만 지점의 정확한 위도로 다시 추정하고, 나머지 15개 지표는 기준 국가 원자료를 그대로 쓴다
+  const raw={...ref, lat:s.lat, tempC:est, freecool:tempScore(est)};
+  const adj=adjustedRaw(raw);
+  const m={}; FACTORS.forEach(f=>m[f.key]=factorScore(adj,f));
+  const tw=totalWeight()||1;
+  const total=DKEYS.reduce((a,d)=>a+domainScore(adj,d)*weights[d],0)/tw;
   return {m,total,ref,est};
 }
 // 묶음의 대표 지명 — 가장 많이 등장하는 지명을 쓴다
@@ -493,13 +500,17 @@ async function evalPoint(lat,lng){
   const est = (clim && clim.annualMean!==null)
     ? clim.annualMean
     : ref.tc + (estTemp(lat) - estTemp(ref.lat));
-  const m={lat,temp:tempScore(est),power:ref.power,renew:ref.renew,grid:ref.grid,
-           water:ref.water,net:ref.net,risk:ref.risk,land:ref.land};
   const rem=Math.max(0,Math.min(1,(dist-400)/1600));
-  m.net=Math.round(m.net*(1-rem*0.55)); m.grid=Math.round(m.grid*(1-rem*0.45));
-  m.land=Math.round(Math.min(100,m.land+rem*10));
-  const w=effectiveWeights(), tw=effTotal()||1;
-  const total=FKEYS.reduce((a,k)=>a+m[k]*w[k],0)/tw;
+  // 기온만 이 지점으로 다시 추정하고, 허브에서 먼 만큼 통신·전력·토지 원자료를 깎는다
+  // (실제 운영 중인 지점과 달리, 임의 지점은 아직 인프라가 없다고 가정한다)
+  const raw={...ref, lat, tempC:est, freecool:tempScore(est)};
+  raw.netSpeed  = Math.round(raw.netSpeed*(1-rem*0.55));
+  raw.outage    = Math.round(raw.outage*(1+rem*0.9));
+  raw.landPrice = Math.round(Math.max(50, raw.landPrice*(1-rem*0.35)));
+  const adj=adjustedRaw(raw);
+  const m={}; FACTORS.forEach(f=>m[f.key]=factorScore(adj,f));
+  const tw=totalWeight()||1;
+  const total=DKEYS.reduce((a,d)=>a+domainScore(adj,d)*weights[d],0)/tw;
   return {lat,lng,ref,liveC,est,elev,m,total,rem,clim};
 }
 function renderProbe(r){
@@ -697,10 +708,10 @@ function showCountryCard(name, ll){
       <div class="val">${c[k]} / 100</div></div>`).join('')}</div>
     <div class="sec-t">50MW 데이터센터 가정 시</div>
     <div class="clim-grid">
-      <div class="cl"><div class="ck">PUE</div><div class="cv">${estPUE(c.temp).toFixed(2)}</div></div>
-      <div class="cl"><div class="ck">연간 전력</div><div class="cv">${(50*estPUE(c.temp)*8760/1000).toFixed(0)}GWh</div></div>
+      <div class="cl"><div class="ck">PUE</div><div class="cv">${estPUE(c.tempC).toFixed(2)}</div></div>
+      <div class="cl"><div class="ck">연간 전력</div><div class="cv">${(50*estPUE(c.tempC)*8760/1000).toFixed(0)}GWh</div></div>
       <div class="cl"><div class="ck">탄소집약도</div><div class="cv">${estCarbonIntensity(c)}g</div></div>
-      <div class="cl"><div class="ck">전력 단가</div><div class="cv">$${estTariff(c.power).toFixed(3)}</div></div>
+      <div class="cl"><div class="ck">전력 단가</div><div class="cv">$${estTariff(c.raw.elecPrice).toFixed(3)}</div></div>
     </div>
     ${sites.length?`<div class="sec-t">운영 중인 데이터센터</div>
       <ul class="flist good">${sites.slice(0,8).map(x=>
@@ -735,7 +746,7 @@ map.on('click', e=>{
 function shareURL(){
   const p=new URLSearchParams();
   p.set('c', selected); p.set('e', era); p.set('mw', itMW);
-  p.set('w', FKEYS.map(k=>weights[k]).join('-'));
+  p.set('w', DKEYS.map(k=>weights[k]).join('-'));
   if(activePurpose) p.set('p', activePurpose);
   // file:// 로 열었을 때 origin 이 "null" 이 되므로 현재 주소에서 해시만 떼어낸다
   return location.href.split('#')[0]+'#'+p.toString();
@@ -745,8 +756,8 @@ function restoreFromURL(){
   const p=new URLSearchParams(location.hash.slice(1));
   const w=p.get('w');
   if(w){ const v=w.split('-').map(Number);
-    if(v.length===FKEYS.length && v.every(x=>!isNaN(x))){
-      const patch={}; FKEYS.forEach((k,i)=>patch[k]=v[i]); setWeights(patch);
+    if(v.length===DKEYS.length && v.every(x=>!isNaN(x))){
+      const patch={}; DKEYS.forEach((k,i)=>patch[k]=v[i]); setWeights(patch);
     }
   }
   // lastPurpose 는 프리셋 칩을 실제로 누른 이력만 반영해야 하므로, URL 복원 시에도 activePurpose 와 함께 맞춘다.

@@ -1,5 +1,5 @@
 /* ============ 5. 실시간 기온 ============ */
-DATA.forEach(c=>c.tempBase=c.temp);
+DATA.forEach(c=>c.tempBase=c.tempC);   // 실시간 모드가 꺼졌을 때 되돌아갈 연평균 기온(원자료, °C)
 
 // URL 길이 제한을 피하려고 좌표를 나눠서 요청한다 (한 번에 40개씩)
 const LIVE_BATCH=40;
@@ -12,7 +12,7 @@ async function fetchBatch(items){
   if(!Array.isArray(d)) d=[d];
   d.forEach((x,i)=>{
     const t=x&&x.current&&x.current.temperature_2m;
-    if(typeof t==='number'&&items[i]){ items[i].liveC=t; items[i].tempLive=tempScore(t); }
+    if(typeof t==='number'&&items[i]){ items[i].liveC=t; items[i].tempLiveC=t; }
   });
 }
 let liveFetching=false;
@@ -39,7 +39,13 @@ async function fetchLive(){
   renderLive();
   refresh('data');
 }
-function applyTemp(){ DATA.forEach(c=>c.temp = (liveOn&&typeof c.tempLive==='number') ? c.tempLive : c.tempBase); }
+// 기온(raw °C)과 거기서 파생되는 외기냉각 비율을 함께 갱신해야 점수 엔진에 실제로 반영된다
+function applyTemp(){
+  DATA.forEach(c=>{
+    c.tempC = (liveOn&&typeof c.tempLiveC==='number') ? c.tempLiveC : c.tempBase;
+    c.freecool = Math.max(0, Math.min(100, tempScore(c.tempC)));
+  });
+}
 function setLive(on){
   liveOn=on; if(liveTimer){clearInterval(liveTimer);liveTimer=null;}
   if(on && era!=='now'){
@@ -70,20 +76,27 @@ function renderLive(){
 
 /* ============ 5-B. 데이터 출처 · 항목 해설 · AI 설명 ============ */
 const SOURCES = {
-  temp :{n:'Open-Meteo / NOAA 재분석',u:'https://open-meteo.com/',d:'연평균 기온 °C',   unit:'°C',  key:'tc',   fmt:v=>v.toFixed(1)+'°C'},
-  power:{n:'GlobalPetrolPrices · IEA',u:'https://www.globalpetrolprices.com/electricity_prices/',d:'산업용 전기요금 2024', unit:'USD/kWh', key:'elec', fmt:v=>'$'+v.toFixed(3)+'/kWh'},
-  renew:{n:'Ember Global Electricity Review',u:'https://ember-energy.org/',d:'재생에너지 발전 비중 2024', unit:'%', key:'re', fmt:v=>v+'%'},
-  grid :{n:'각국 규제기관 SAIDI 공표값',u:'https://www.iea.org/',d:'연간 정전 시간 2023–24', unit:'시간/년', key:'out', fmt:v=>v+'시간/년'},
-  water:{n:'WRI Aqueduct 물 스트레스',u:'https://www.wri.org/aqueduct',d:'유역 물 스트레스 2023 (배정값)'},
-  net  :{n:'Ookla Speedtest Global Index',u:'https://www.speedtest.net/global-index',d:'고정 광대역 중앙값 2025', unit:'Mbps', key:'mbps', fmt:v=>v+' Mbps'},
-  risk :{n:'WorldRiskIndex 2024',u:'https://weltrisikobericht.de/',d:'재해 위험 점수 (낮을수록 안전)', unit:'점', key:'wri', fmt:v=>v+'점'},
-  land :{n:'각국 산업용지 시세 보고서',u:'https://data.worldbank.org/',d:'산업용지 시세 근사', unit:'USD/m²', key:'land', fmt:v=>'$'+v+'/m²'},
+  elecPrice:{n:'GlobalPetrolPrices · IEA',   u:'https://www.globalpetrolprices.com/electricity_prices/', d:'산업용 전기요금', unit:'¢/kWh', fmt:v=>v.toFixed(2)+'¢/kWh'},
+  outage   :{n:'각국 규제기관 SAIDI 공표값',  u:'https://www.iea.org/',                                   d:'연간 정전 시간',   unit:'분/년',  fmt:v=>Math.round(v)+'분/년'},
+  renewPct :{n:'Ember Global Electricity Review', u:'https://ember-energy.org/',                          d:'재생에너지 발전 비중', unit:'%',  fmt:v=>v+'%'},
+  tempC    :{n:'Open-Meteo / NOAA 재분석',   u:'https://open-meteo.com/',                                 d:'연평균 기온',     unit:'℃',   fmt:v=>v.toFixed(1)+'℃'},
+  freecool :{n:'연평균 기온에서 환산(배정값)', u:'https://open-meteo.com/',                                d:'외기냉각 가능 비율', unit:'%', fmt:v=>Math.round(v)+'%'},
+  humidity :{n:'기후대 추정(배정값)',        u:'https://open-meteo.com/',                                 d:'연평균 상대습도',  unit:'%',   fmt:v=>Math.round(v)+'%'},
+  waterWRI :{n:'WRI Aqueduct 물 스트레스',   u:'https://www.wri.org/aqueduct',                            d:'물 스트레스',      unit:'0~5', fmt:v=>v.toFixed(1)},
+  cableDist:{n:'해저케이블 지도 추정(배정값)', u:'https://www.submarinecablemap.com/',                     d:'해저케이블 상륙 거리', unit:'km', fmt:v=>Math.round(v)+'km'},
+  netSpeed :{n:'Ookla Speedtest Global Index', u:'https://www.speedtest.net/global-index',                d:'평균 인터넷 속도', unit:'Mbps',fmt:v=>Math.round(v)+'Mbps'},
+  dcDensity:{n:'수록 지점 좌표 직접 계산',    u:'',                                                        d:'반경 100km 내 데이터센터 수', unit:'개', fmt:v=>v+'개'},
+  wri      :{n:'WorldRiskIndex 2024',        u:'https://weltrisikobericht.de/',                           d:'재해 위험 지수(낮을수록 안전)', unit:'점', fmt:v=>v.toFixed(1)+'점'},
+  quakes   :{n:'USGS 지진 통계 추정(배정값)', u:'https://earthquake.usgs.gov/',                            d:'규모 5+ 지진(최근 30년)', unit:'회', fmt:v=>v+'회'},
+  wgi      :{n:'World Governance Indicators 추정(배정값)', u:'https://info.worldbank.org/governance/wgi/', d:'정치 안정성', unit:'지수', fmt:v=>v.toFixed(2)},
+  landPrice:{n:'각국 산업용지 시세 보고서',   u:'https://data.worldbank.org/',                             d:'산업용지 가격',   unit:'$/㎡', fmt:v=>'$'+v+'/㎡'},
+  buildCost:{n:'건설비 보고서 추정(배정값)',  u:'',                                                        d:'건설비',          unit:'$/W', fmt:v=>'$'+v.toFixed(1)+'/W'},
+  taxBreak :{n:'유치 인센티브 운영 여부(배정값)', u:'',                                                    d:'세금 감면 유무',  unit:'유무', fmt:v=>v>=50?'있음':'없음'},
 };
-// 원자료 값을 보기 좋게 반환 (없으면 null)
+// 원자료 값을 보기 좋게 반환 (없으면 null). scoreAll() 이 c.raw 에 원자료를 백업해 둔다.
 function rawText(c,k){
-  const src=SOURCES[k]; if(!src||!src.key) return null;
-  if(src.key==='tc') return (typeof c.tc==='number') ? src.fmt(c.tc) : null;
-  return (c.raw && typeof c.raw[src.key]==='number') ? src.fmt(c.raw[src.key]) : null;
+  const src=SOURCES[k]; if(!src) return null;
+  return (c.raw && typeof c.raw[k]==='number') ? src.fmt(c.raw[k]) : null;
 }
 
 // "왜 이 점수인가" 한 줄 해설
@@ -104,30 +117,53 @@ function reasonOf(k,v){
   const c=cuts()[k] || {hi:80, lo:55};
   const hi=v>=c.hi, mid=v>=c.lo;
   switch(k){
-    case 'temp' : return hi?'연평균 기온이 낮아 외기 냉방만으로 서버를 식힐 수 있는 날이 많습니다'
-                     :mid?'냉방기 가동이 필요한 시기가 절반가량 됩니다'
-                         :'고온다습해 연중 기계식 냉방이 필요하고 냉각 전력이 크게 듭니다';
-    case 'power': return hi?'전력 단가가 낮아 운영비의 가장 큰 항목을 아낄 수 있습니다'
-                     :mid?'전력 단가가 평균 수준입니다'
-                         :'전력 단가가 높아 장기 운영비 부담이 큽니다';
-    case 'renew': return hi?'수력·풍력 비중이 높아 탄소중립 목표를 맞추기 쉽습니다'
-                     :mid?'재생에너지 비중이 중간 수준이라 부족분은 전력구매계약(PPA)으로 메워야 합니다'
-                         :'화석연료 비중이 높아 RE100 대응이 어렵습니다';
-    case 'grid' : return hi?'정전이 드물고 예비 전력이 충분해 무중단 운영에 유리합니다'
-                     :mid?'전력망은 안정적이나 대규모 신규 수요 수용에는 협의가 필요합니다'
-                         :'정전이 잦아 자체 발전 설비 등 추가 투자가 필요합니다';
-    case 'water': return hi?'냉각수를 안정적으로 확보할 수 있고 물 분쟁 위험이 낮습니다'
-                     :mid?'냉각수 확보는 가능하나 갈수기 사용 제한 가능성이 있습니다'
-                         :'물 부족 지역이라 수냉식 냉각이 어렵고 지역 갈등 위험이 있습니다';
-    case 'net'  : return hi?'해저케이블과 백본이 밀집해 지연시간이 짧습니다'
-                     :mid?'국제 회선은 확보되나 주요 허브를 경유해야 합니다'
-                         :'국제 통신 인프라가 부족해 지연시간이 길어집니다';
-    case 'risk' : return hi?'지진·태풍 등 자연재해 발생 빈도가 낮습니다'
-                     :mid?'일부 자연재해 위험이 있어 내진·침수 대비가 필요합니다'
-                         :'지진 또는 태풍 위험이 커 설비 보호 비용이 크게 듭니다';
-    case 'land' : return hi?'토지 가격이 낮아 대규모 캠퍼스를 조성하기 좋습니다'
-                     :mid?'토지 비용이 평균 수준입니다'
-                         :'토지 가격이 높아 부지 확보 비용이 큰 부담이 됩니다';
+    case 'elecPrice': return hi?'전력 단가가 낮아 운영비의 가장 큰 항목을 아낄 수 있습니다'
+                        :mid?'전력 단가가 평균 수준입니다'
+                            :'전력 단가가 높아 장기 운영비 부담이 큽니다';
+    case 'outage'   : return hi?'정전이 드물고 예비 전력이 충분해 무중단 운영에 유리합니다'
+                        :mid?'전력망은 안정적이나 대규모 신규 수요 수용에는 협의가 필요합니다'
+                            :'정전이 잦아 자체 발전 설비 등 추가 투자가 필요합니다';
+    case 'renewPct' : return hi?'수력·풍력 비중이 높아 탄소중립 목표를 맞추기 쉽습니다'
+                        :mid?'재생에너지 비중이 중간 수준이라 부족분은 전력구매계약(PPA)으로 메워야 합니다'
+                            :'화석연료 비중이 높아 RE100 대응이 어렵습니다';
+    case 'tempC'    : return hi?'연평균 기온이 낮아 외기 냉방만으로 서버를 식힐 수 있는 날이 많습니다'
+                        :mid?'냉방기 가동이 필요한 시기가 절반가량 됩니다'
+                            :'고온다습해 연중 기계식 냉방이 필요하고 냉각 전력이 크게 듭니다';
+    case 'freecool' : return hi?'외기 냉방 가능 시간이 길어 냉각 전력을 크게 아낄 수 있습니다'
+                        :mid?'외기 냉방은 계절에 따라 부분적으로만 가능합니다'
+                            :'외기 냉방이 사실상 불가능해 기계식 냉각에 의존해야 합니다';
+    case 'humidity' : return hi?'습도가 적정 범위(40~60%)라 결로·정전기 위험이 모두 낮습니다'
+                        :mid?'습도가 다소 치우쳐 있어 가습·제습 설비 보정이 필요합니다'
+                            :'습도가 극단적이라(너무 습하거나 건조해) 설비 보정 비용이 큽니다';
+    case 'waterWRI' : return hi?'냉각수를 안정적으로 확보할 수 있고 물 분쟁 위험이 낮습니다'
+                        :mid?'냉각수 확보는 가능하나 갈수기 사용 제한 가능성이 있습니다'
+                            :'물 부족 지역이라 수냉식 냉각이 어렵고 지역 갈등 위험이 있습니다';
+    case 'cableDist': return hi?'해저케이블 상륙지점이 가까워 국제 구간 지연시간이 짧습니다'
+                        :mid?'국제 회선은 확보되나 주요 허브를 경유해야 합니다'
+                            :'해저케이블 상륙지점에서 멀어 국제 구간 지연시간이 깁니다';
+    case 'netSpeed' : return hi?'인터넷 인프라가 빨라 이용자 체감 품질이 좋습니다'
+                        :mid?'인터넷 속도가 평균 수준입니다'
+                            :'인터넷 인프라가 느려 지연시간이 길어집니다';
+    case 'dcDensity': return hi?'주변에 데이터센터가 밀집해 상호접속·생태계가 잘 갖춰져 있습니다'
+                        :mid?'주변에 데이터센터가 어느 정도 있어 생태계가 형성되는 중입니다'
+                            :'주변에 데이터센터가 드물어 상호접속 인프라를 새로 갖춰야 합니다';
+    case 'wri'      : return hi?'재해 위험 지수가 낮아 전반적인 자연재해 노출이 적습니다'
+                        :mid?'일부 자연재해 위험이 있어 대비가 필요합니다'
+                            :'재해 위험 지수가 높아 설비 보호 비용이 크게 듭니다';
+    case 'quakes'   : return hi?'지진이 드물어 내진 설계 부담이 적습니다'
+                        :mid?'지진이 간헐적으로 발생해 내진 설계가 권장됩니다'
+                            :'지진이 잦아 내진·면진 설비 투자가 필수적입니다';
+    case 'wgi'      : return hi?'정치가 안정적이라 정책 변화에 따른 사업 리스크가 낮습니다'
+                        :mid?'정치 안정성이 보통 수준입니다'
+                            :'정치가 불안정해 정책·규제 리스크가 큽니다';
+    case 'landPrice': return hi?'산업용지 가격이 낮아 대규모 캠퍼스를 조성하기 좋습니다'
+                        :mid?'산업용지 가격이 평균 수준입니다'
+                            :'산업용지 가격이 높아 부지 확보 비용이 큰 부담이 됩니다';
+    case 'buildCost': return hi?'건설비가 낮아 초기 투자 부담이 적습니다'
+                        :mid?'건설비가 평균 수준입니다'
+                            :'건설비가 높아 초기 투자 부담이 큽니다';
+    case 'taxBreak' : return v>=50?'세금 감면 등 유치 인센티브가 있어 초기 투자 부담을 덜 수 있습니다'
+                            :'알려진 세금 감면·유치 인센티브가 없습니다';
   }
   return '';
 }
@@ -194,15 +230,18 @@ function estPUE(tempScore){ return 1.10 + (1 - tempScore/100) * 0.45; }
 // 재생에너지 비율만으로 추정하면 원자력 비중이 큰 나라(프랑스·스웨덴·한국)가 크게 왜곡된다.
 function estCarbonIntensity(c){
   if(typeof c==='number') return Math.round(700 - c*6.2);
-  return (typeof c.ci==='number') ? c.ci : Math.round(700 - (c.renew||0)*6.2);
+  if(typeof c.ci==='number') return c.ci;
+  const re=(c.raw&&c.raw.renewPct)||c.renewPct||0;
+  return Math.round(700 - re*6.2);
 }
-// 전력 점수가 높을수록 단가가 싸다 (USD/kWh)
-function estTariff(power){ return 0.28 - power/100*0.22; }
+// 전기요금 원자료(¢/kWh)를 달러로 환산한다
+function estTariff(elecPriceCents){ return (elecPriceCents||10)/100; }
 
-// 실시간 기온은 '지금 이 순간' 값이라 연간 효율 추정에는 쓰지 않는다
+// 실시간 기온은 '지금 이 순간' 값이라 연간 효율 추정에는 쓰지 않는다 — 항상 연평균(tempBase)을 쓴다
 function annualTempScore(c){
-  const base = (typeof c.tempBase==='number') ? c.tempBase : c.temp;
-  return mval({lat:c.lat, temp:base, water:c.water, risk:c.risk}, 'temp');
+  const base=(typeof c.tempBase==='number') ? c.tempBase : c.tempC;
+  const adj=adjustedRaw({...c, tempC:base});
+  return indScore(adj.tempC, 5, 25);
 }
 // 냉각 방식별 PUE 보정과 물 사용량 계수
 const COOLING = {
@@ -212,12 +251,8 @@ const COOLING = {
   liquid:{name:'액침 냉각',   pue:-0.12, water:0.1, why:'GPU 고밀도 랙에 적합하나 초기 투자비가 큽니다'},
 };
 
-// 외기 냉방은 연평균 기온이 낮은 지역에서만 연중 가능하다.
-// 16°C 이상이면 이점이 사라지고, 그 사이는 부분적으로만 적용된다.
-function freeCoolFeasibility(c){
-  const tc = (typeof c.tc==='number') ? c.tc : 12;
-  return Math.max(0, Math.min(1, (16 - tc) / 12));
-}
+// 외기 냉방 가능 비율은 연평균 기온 점수를 그대로 재사용한다(둘 다 "서늘할수록 좋다"는 같은 신호다)
+function freeCoolFeasibility(c){ return Math.max(0, Math.min(1, annualTempScore(c)/100)); }
 function simulate(c){
   const cool=COOLING[coolingMode]||COOLING.water;
   const feas = coolingMode==='free' ? freeCoolFeasibility(c) : 1;
@@ -233,7 +268,7 @@ function simulate(c){
   const ci = estCarbonIntensity(c);
   // GWh × (g/kWh) = 톤  (1GWh = 1e6 kWh, 1e6 g = 1톤 이므로 계수가 상쇄된다)
   const tonsCO2 = annualGWh * ci;                       // 연간 탄소배출 (톤)
-  const tariff = estTariff(c.power);
+  const tariff = estTariff(c.raw ? c.raw.elecPrice : c.elecPrice);
   // GWh × ($/kWh) = 백만 달러  (1e6 kWh × $/kWh = 백만 달러 단위)
   const costM = annualGWh * tariff;                     // 연간 전기요금 (백만 달러)
   const waterKL = annualGWh * 1.8 * (1 - annualTempScore(c)/100) * waterAdj; // 연간 냉각수 (천 톤)
@@ -277,7 +312,7 @@ function buildSimulator(){
          <div class="sv" id="sv-${id}">—</div><div class="sn" id="sn-${id}"></div></div>`).join('')}
     </div>
     <div class="sim-note">PUE는 기후 점수와 냉각 방식으로, 탄소집약도는 실제 계통 값으로,
-      전력 단가는 전력 비용 점수로 환산한 <b>추정값</b>입니다.
+      전력 단가는 전기요금 원자료를 환산한 값입니다.
       장비 수량은 GPU 1장 약 1.25kW, 일반 서버 약 0.5kW로 가정했습니다.</div>`;
 
   $('mwRange').addEventListener('input',e=>{
@@ -327,42 +362,41 @@ function updateSimulator(){
 }
 const renderSimulator = updateSimulator;
 
-/* ---- 점수 계산 수식 공개 ---- */
+/* ---- 점수 계산 수식 공개 (영역 단위) ---- */
 function renderFormula(){
   const box=$('formulaBox'); if(!box) return;
   const c=ranked().find(x=>x.n===selected); if(!c) return;
-  const w=effectiveWeights(), tw=effTotal()||1;
-  const terms=FACTORS.map(f=>({
-    label:f.label, v:c[f.key],
-    pct:(w[f.key]/tw*100),
-    part:c[f.key]*w[f.key]/tw,
+  const tw=totalWeight()||1;
+  const terms=DOMAINS.map(d=>({
+    label:d.label, v:c[d.id],
+    pct:(weights[d.id]/tw*100),
+    part:c[d.id]*weights[d.id]/tw,
   }));
   const total=terms.reduce((a,t)=>a+t.part,0);
   box.innerHTML=`
-    <div class="fm-line">최종점수 = Σ (항목 점수 × 유효 가중치) ÷ 가중치 합계</div>
+    <div class="fm-line">최종점수 = Σ (영역 점수 × 영역 가중치) ÷ 가중치 합계</div>
     <div class="fm-calc">${terms.map(t=>
       `<div class="fm-term"><span class="fm-nm">${t.label}</span>
-       <span class="fm-num">${t.v}</span><span class="fm-op">×</span>
+       <span class="fm-num">${t.v.toFixed(1)}</span><span class="fm-op">×</span>
        <span class="fm-w">${t.pct.toFixed(1)}%</span><span class="fm-op">=</span>
        <span class="fm-part">${t.part.toFixed(2)}</span></div>`).join('')}
       <div class="fm-term fm-sum"><span class="fm-nm">합계</span>
         <span class="fm-part">${total.toFixed(2)}</span></div>
     </div>
-    <div class="fm-note">${decorrelate
-      ? '지표 중복 보정이 켜져 있어, 설정한 가중치에서 상관이 높은 항목의 몫을 줄인 <b>유효 가중치</b>를 사용합니다.'
-      : '설정한 가중치를 그대로 사용합니다. 상관이 높은 항목을 보정하려면 위의 <b>지표 중복 보정</b>을 켜세요.'}
-      ${era!=='now'?`<br>${ERAS[era].label} 시나리오가 적용되어 기온·수자원·재해 항목이 조정된 값입니다.`:''}</div>`;
+    <div class="fm-note">영역 점수 자체는 그 안의 16개 지표를 "영역 내 비중"(알고리즘 설계값, 고정)으로
+      가중합한 값입니다. 위 다섯 영역의 가중치만 사용자가 조절합니다.
+      ${era!=='now'?`<br>${ERAS[era].label} 시나리오가 적용되어 기온·물스트레스·재해위험 원자료가 조정된 값입니다.`:''}</div>`;
 }
 
-/* ============ 5-D. 점수 계산 과정 시각화 ============ */
+/* ============ 5-D. 점수 계산 과정 시각화 (영역 단위) ============ */
 function renderBreakdown(){
   const box=$('breakBox'); if(!box) return;
   renderFormula();
   const c=ranked().find(x=>x.n===selected); if(!c) return;
-  const ew=effectiveWeights(), tw=effTotal()||1;
-  const parts=FACTORS.map((f,i)=>({
-    label:f.label, w:ew[f.key], v:c[f.key],
-    contrib: c[f.key]*ew[f.key]/tw,
+  const tw=totalWeight()||1;
+  const parts=DOMAINS.map((d,i)=>({
+    label:d.label, w:weights[d.id], v:c[d.id],
+    contrib: c[d.id]*weights[d.id]/tw,
     col: SERIES_COLORS[i%SERIES_COLORS.length],
   })).sort((a,b)=>b.contrib-a.contrib);
   const total=parts.reduce((a,x)=>a+x.contrib,0);
@@ -373,7 +407,7 @@ function renderBreakdown(){
       <div class="bd-row">
         <span class="bd-dot" style="background:${p.col}"></span>
         <span class="bd-nm">${p.label}</span>
-        <span class="bd-calc">${p.v}점 × ${(p.w/tw*100).toFixed(0)}%</span>
+        <span class="bd-calc">${p.v.toFixed(1)}점 × ${(p.w/tw*100).toFixed(0)}%</span>
         <span class="bd-val">${p.contrib.toFixed(1)}</span>
       </div>`).join('')}
       <div class="bd-row bd-total">
@@ -385,78 +419,13 @@ function renderBreakdown(){
 }
 
 /* ============ 5-E. 실제 공개 데이터 연동 ============
-   World Bank Open Data API 는 인증 키가 필요 없고 CORS 도 열려 있어 브라우저에서 바로 호출된다.
-   IEA·Ember·Ookla 는 무료 공개 API 가 없어 현재는 추정값을 유지한다. */
+   16개 지표 중 free API로 실측을 받아올 수 있는 것은 연평균 기온(Open-Meteo)뿐이다.
+   나머지는 문서 8절이 밝힌 대로 무료 API가 없어 추정값을 유지한다. */
 
-const WB_INDICATORS = [
-  { key:'renew', code:'EG.ELC.RNEW.ZS', alt:'EG.FEC.RNEW.ZS',
-    label:'재생에너지', unit:'%', org:'World Bank',
-    desc:'전체 발전량 중 재생에너지 비율',
-    // 비율이 곧 점수 (0~100)
-    toScore: v => Math.round(Math.max(0, Math.min(100, v))) },
-
-  { key:'grid', code:'EG.ELC.LOSS.ZS',
-    label:'전력망 안정성', unit:'% 손실', org:'World Bank',
-    desc:'송배전 손실률 — 낮을수록 계통이 촘촘하고 안정적',
-    // 손실 4% → 100점, 20% 이상 → 낮은 점수
-    toScore: v => Math.round(Math.max(5, Math.min(100, 100 - (v - 4) * 5.5))) },
-
-  { key:'net', code:'IT.NET.BBND.P2',
-    label:'인터넷 인프라', unit:'명/100명', org:'World Bank',
-    desc:'인구 100명당 유선 초고속 인터넷 가입 수',
-    // 상위국이 약 45 수준
-    toScore: v => Math.round(Math.max(5, Math.min(100, v / 45 * 100))) },
-
-  { key:'land', code:'NY.GDP.PCAP.CD',
-    label:'토지 비용', unit:'USD', org:'World Bank',
-    desc:'1인당 GDP — 소득이 높을수록 토지·건설비가 비싸다는 대리 지표',
-    toScore: v => Math.round(Math.max(5, Math.min(100, 100 - (v / 70000) * 88))) },
-
-  { key:'water', code:'ER.H2O.FWST.ZS',
-    label:'냉각 수자원', unit:'% (취수량/가용 담수)', org:'World Bank',
-    desc:'물 스트레스 수준 — 가용 담수 대비 취수 비율이 낮을수록 냉각용수 확보가 유리',
-    // 물 스트레스 0% → 100점, 100% 이상(취수량이 가용량을 넘는 극심한 물부족) → 최저점
-    toScore: v => Math.round(Math.max(3, Math.min(100, 100 - v))) },
-];
-
-// 연동 상태: key → {status, year, n, note}
-const dataStatus = {
-  temp :{status:'est',   src:'문헌 근사치', note:'대표 지점 연평균 기온(°C)을 코드에 입력한 값 — 아래 버튼으로 실측 교체 가능'},
-  power:{status:'est',   src:'IEA·GlobalPetrolPrices', note:'무료 API 없음 — 공개 통계를 참고한 추정값'},
-  renew:{status:'est',   src:'World Bank', note:'아직 불러오지 않음'},
-  grid :{status:'est',   src:'World Bank', note:'아직 불러오지 않음'},
-  water:{status:'est',   src:'World Bank', note:'아직 불러오지 않음'},
-  net  :{status:'est',   src:'World Bank', note:'아직 불러오지 않음'},
-  risk :{status:'est',   src:'WorldRiskIndex', note:'무료 API 없음 — 보고서 수치 기반 추정값'},
-  land :{status:'est',   src:'World Bank', note:'아직 불러오지 않음'},
-};
-
-async function fetchWorldBank(code){
-  const url=`https://api.worldbank.org/v2/country/all/indicator/${code}`
-    +`?format=json&per_page=400&mrnev=1`;
-  const res=await fetchTimeout(url);
-  if(!res.ok) throw new Error('HTTP '+res.status);
-  const json=await res.json();
-  const rows=Array.isArray(json)&&json[1] ? json[1] : [];
-  const out={};
-  rows.forEach(r=>{
-    if(r && r.countryiso3code && r.value!==null && r.country){
-      const iso2=(r.country.id||'').toUpperCase();
-      if(iso2) out[iso2]={ value:+r.value, year:r.date };
-    }
-  });
-  return out;
-}
-// World Bank 는 여러 지표를 연달아 요청하면 가끔 한두 개만 일시적으로 실패한다
-// (레이트리밋 추정). 한 번 더 시도해 볼 가치가 있어 짧게 재시도한다.
-async function fetchWorldBankRetry(code, tries=2){
-  let lastErr;
-  for(let i=0;i<tries;i++){
-    try{ return await fetchWorldBank(code); }
-    catch(e){ lastErr=e; if(i<tries-1) await new Promise(r=>setTimeout(r, 500*(i+1))); }
-  }
-  throw lastErr;
-}
+// 연동 상태: key → {status, year, src, note}. tempC 만 실측으로 바뀔 수 있다.
+const dataStatus = {};
+FKEYS.forEach(k=>{ dataStatus[k]={status:'est', src:SOURCES[k].n, note:SOURCES[k].d+' (학습용 추정값)'}; });
+dataStatus.tempC = {status:'est', src:'문헌 근사치', note:'대표 지점 연평균 기온(°C) — 아래 버튼으로 실측 교체 가능'};
 
 // 최근 1년 관측 기록에서 국가별 연평균 기온을 실제로 받아온다
 async function fetchAnnualTemps(){
@@ -487,7 +456,11 @@ async function fetchAnnualTemps(){
         if(ok.length<200) return;                      // 결측이 많으면 건너뛴다
         const mean=ok.reduce((a,b)=>a+b,0)/ok.length;
         const c=part[k];
-        if(c){ c.tc=+mean.toFixed(1); c.temp=tempScore(c.tc); applied++; }
+        if(c){
+          c.tc=+mean.toFixed(1); c.temp=tempScore(c.tc);
+          c.tempC=c.tc; c.freecool=Math.max(0,Math.min(100,c.temp));
+          applied++;
+        }
       });
     }catch(e){
       failedBatches++;
@@ -500,9 +473,10 @@ async function fetchAnnualTemps(){
     if(!src) return;
     c.tc = src.tc + (estTemp(c.lat) - estTemp(src.lat));
     c.temp = tempScore(c.tc);
+    c.tempC = c.tc; c.freecool = Math.max(0,Math.min(100,c.temp));
   });
   // 기준 기온이 바뀌었으므로 실시간 모드의 원본 값도 갱신한다
-  DATA.forEach(c=>{ c.tempBase = c.temp; });
+  DATA.forEach(c=>{ c.tempBase = c.tempC; });
   return {applied, totalBatches, failedBatches};
 }
 
@@ -511,54 +485,21 @@ async function syncRealData(){
   if(syncing) return;
   syncing=true;
   renderDataPanel('loading');
-
   // try/finally 로 감싸 예상 밖 오류가 나도 잠금(syncing)이 풀리고 버튼이
   // "불러오는 중…" 상태로 영구히 멈추지 않게 한다.
   try{
-    // (1) 연평균 기온 실측
     try{
       const {applied:n, totalBatches, failedBatches}=await fetchAnnualTemps();
-      dataStatus.temp = n>0
+      dataStatus.tempC = n>0
         ? {status:'real', src:'Open-Meteo 아카이브', year:'최근 12개월',
            note: failedBatches>0
              ? `대표 지점 연평균 기온 실측 (${n}개국 연동, ${failedBatches}/${totalBatches} 구간은 갱신하지 못했습니다)`
              : `대표 지점 연평균 기온 실측 (${n}개국 연동)`}
         : {status:'fail', src:'Open-Meteo', note:'관측 자료를 받지 못했습니다'};
     }catch(e){
-      dataStatus.temp = {status:'fail', src:'Open-Meteo',
+      dataStatus.tempC = {status:'fail', src:'Open-Meteo',
         note:'네트워크가 차단되었거나 응답이 없습니다 — 문헌 근사치를 유지합니다'};
     }
-
-    // (2) World Bank 지표
-    for(const ind of WB_INDICATORS){
-      try{
-        let map = await fetchWorldBankRetry(ind.code);
-        if(Object.keys(map).length < 10 && ind.alt) map = await fetchWorldBankRetry(ind.alt);
-
-        let applied=0, years=[];
-        RANKED_SET.forEach(c=>{
-          const row = c.iso && map[c.iso];
-          if(!row) return;
-          c[ind.key] = ind.toScore(row.value);
-          c['_raw_'+ind.key] = row.value;
-          applied++; years.push(+row.year);
-        });
-        dataStatus[ind.key] = applied>0
-          ? { status:'real', src:ind.org, n:applied,
-              year: years.length ? `${Math.min(...years)}–${Math.max(...years)}` : '',
-              note:`${ind.desc} (${applied}개국 연동)` }
-          : { status:'fail', src:ind.org, note:'응답에 해당 국가 자료가 없습니다' };
-      }catch(e){
-        dataStatus[ind.key] = { status:'fail', src:ind.org,
-          note:'네트워크가 차단되었거나 응답이 없습니다' };
-      }
-    }
-
-    // 보조 기준점(rank:0)은 같은 이름의 국가 값을 물려받는다
-    DATA.filter(c=>!c.rank).forEach(c=>{
-      const src=RANKED_SET.find(x=>x.n===c.n);
-      if(src) FKEYS.forEach(k=>{ if(k!=='temp') c[k]=src[k]; });
-    });
   }finally{
     syncing=false;
     SITES.forEach(x=>{ delete x._ref; });   // 지점별 기준점 캐시 무효화
@@ -577,7 +518,7 @@ function renderDataPanel(state){
       <div><b>${realCount} / ${FKEYS.length}</b> 항목이 실제 공개 데이터입니다</div>
       <button class="mini-btn ${state==='loading'?'':'primary'}" id="syncBtn"
         ${state==='loading'?'disabled':''}>
-        ${state==='loading'?'불러오는 중…':'공개 데이터 불러오기'}</button>
+        ${state==='loading'?'불러오는 중…':'실측 연평균 기온 불러오기'}</button>
     </div>
     <div class="ds-list">
       ${FKEYS.map(k=>{
@@ -590,10 +531,8 @@ function renderDataPanel(state){
         </div>`;
       }).join('')}
     </div>
-    <div class="ds-foot">World Bank Open Data 는 인증 키 없이 호출할 수 있어 브라우저에서 바로 연동됩니다.
-      전력 단가(IEA)·물 스트레스(WRI)·재해 위험(WorldRiskIndex)은 무료 API 가 없어
-      공개 보고서를 참고한 추정값을 유지합니다. 불러온 값은 각 지표의 최신 연도 자료입니다.</div>`;
+    <div class="ds-foot">16개 지표 중 연평균 기온만 무료 API(Open-Meteo)로 실측 연동이 가능합니다.
+      나머지는 무료 공개 API가 없어 문헌·보고서를 참고한 학습용 추정값을 유지합니다.</div>`;
   const btn=$('syncBtn');
   if(btn && state!=='loading') btn.onclick=syncRealData;
 }
-

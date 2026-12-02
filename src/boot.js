@@ -43,33 +43,6 @@ function setMode(adv){
   $('modeAdv').setAttribute('aria-pressed', String(adv));
   $('modeBasic').setAttribute('aria-pressed', String(!adv));
 }
-/* ---- 지표 중복(상관) 보정 ---- */
-function renderCorr(){
-  const C=corrMatrix();
-  const pairs=[];
-  FKEYS.forEach((a,i)=>FKEYS.slice(i+1).forEach(b=>{
-    const r=C[a][b];
-    if(Math.abs(r)>=0.5) pairs.push({a,b,r});
-  }));
-  pairs.sort((x,y)=>Math.abs(y.r)-Math.abs(x.r));
-  $('decorrNote').textContent = decorrelate
-    ? `중복 ${pairs.length}쌍의 가중치를 낮춰 계산 중`
-    : `상관 0.5 이상인 항목이 ${pairs.length}쌍 있습니다`;
-  $('corrBox').innerHTML = pairs.length ? `
-    <div class="corr-title">서로 겹치는 지표</div>
-    ${pairs.map(p=>`<div class="corr-row">
-      <span>${FLABEL[p.a]} ↔ ${FLABEL[p.b]}</span>
-      <span class="corr-r" style="color:${Math.abs(p.r)>=0.7?'var(--bad)':'var(--mid)'}">r = ${p.r.toFixed(2)}</span>
-    </div>`).join('')}
-    <div class="corr-note">예를 들어 전력망이 안정적인 나라는 대체로 인터넷 인프라도 좋습니다.
-      두 항목에 모두 가중치를 주면 같은 성질이 두 번 반영됩니다.
-      보정을 켜면 겹치는 만큼 유효 가중치를 낮춰 계산합니다.</div>` : '';
-}
-$('decorrToggle').onchange=e=>{
-  decorrelate=e.target.checked;
-  renderCorr();
-  refresh('weights');
-};
 
 $('modeBasic').onclick=e=>{ e.stopPropagation(); setMode(false); };
 $('modeAdv').onclick=e=>{ e.stopPropagation(); setMode(true); };
@@ -117,7 +90,7 @@ $('searchInput').addEventListener('blur',()=>setTimeout(()=>{
 $('searchInput').addEventListener('focus',e=>{ if(e.target.value.trim()) runSearch(e.target.value); });
 $('searchInput').addEventListener('keydown',searchKeyNav);
 renderBreakdown(); renderSimulator();
-setupAccordion(); updateMarkerScale(); renderCorr(); renderDataPanel(); renderSiteFilter();
+setupAccordion(); updateMarkerScale(); renderDataPanel(); renderSiteFilter();
 
 /* ---- 분석 탭 바로가기: 클릭하면 해당 그룹으로 스크롤, 스크롤 위치에 따라 활성 표시 ---- */
 // .quicknav 는 position:sticky 라 스크롤해도 위에 그대로 남는다. 그 높이만큼

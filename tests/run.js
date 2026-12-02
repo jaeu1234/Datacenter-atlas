@@ -61,9 +61,11 @@ function validateData(api){
   api.RANKED_SET.forEach((c,i)=>{
     const tag=`RANKED_SET[${i}] (${c.n||'?'})`;
     if(typeof c.n!=='string' || !c.n) errs.push(`${tag}: n 누락`);
+    // 16개 지표는 이제 원자료(¢/kWh, 분/년, ℃, km 등)라 값의 범위가 저마다 달라
+    // 0~100 하나로 묶어 검사할 수 없다 — 유효한 유한수인지만 확인한다.
     api.FKEYS.forEach(k=>{
       const v=c[k];
-      if(typeof v!=='number' || v<0 || v>100) errs.push(`${tag}: ${k} 범위 밖(${v})`);
+      if(typeof v!=='number' || !isFinite(v)) errs.push(`${tag}: ${k} 값이 유효하지 않음(${v})`);
     });
   });
   return errs;

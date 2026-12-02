@@ -38,10 +38,10 @@
   <span class="nb-icon">ⓘ</span>
   <span class="nb-text"><b>고교 심화 탐구용 학습 모델입니다.</b>
     <span class="nb-full">실제 투자 판단에는 쓸 수 없습니다.
-    기본값은 8개 지표 모두 공개 통계를 참고해 배정한 값이며, "공개 데이터 불러오기"를 누르면
-    기후·재생에너지·전력망·냉각 수자원·인터넷·토지 비용 6개는 실측으로 바뀝니다. 전기요금·재해위험은
-    무료 API가 없어 추정값으로 남습니다.
-    비교 탭의 출처 표에서 항목별로 실측/배정값 구분을 확인할 수 있습니다.</span><span class="nb-short">
+    "데이터센터 입지 선정 알고리즘" 문서의 5개 영역·16개 지표를 그대로 구현했으며, 기본값은
+    16개 지표 모두 공개 통계를 참고해 배정한 추정값입니다. "실측 연평균 기온 불러오기"를 누르면
+    연평균 기온만 실측으로 바뀝니다 — 나머지 15개는 무료 공개 API가 없어 추정값으로 남습니다.
+    비교 탭의 출처 표에서 항목별 변환 방식과 실측/배정값 구분을 확인할 수 있습니다.</span><span class="nb-short">
     실제 투자 판단에는 쓸 수 없는 추정치입니다. 자세한 근거는 비교 탭에서 확인하세요.</span></span>
   <button class="nb-close" id="nbClose" aria-label="안내 닫기">✕</button>
 </div>
@@ -90,7 +90,7 @@
 <!-- 분석 -->
 <div class="pane" id="analysisPane"><div class="scroll"><div class="inner">
   <div class="tab-intro">
-    이 탭에서는 <b>목적(사용 목적)</b>에 맞춰 8개 지표의 가중치를 정하고, 그 가중치로 계산한
+    이 탭에서는 <b>목적(사용 목적)</b>에 맞춰 5개 영역(전력·냉각·네트워크·안정성·경제)의 가중치를 정하고, 그 가중치로 계산한
     <b>국가 순위·상세 점수</b>를 봅니다. 아래로 내리면 순서대로: 데이터 출처 → 목적/가중치 →
     <b>국가 순위·상세 분석</b>(핵심) → 시뮬레이션 → 보고서 내보내기입니다.
   </div>
@@ -129,12 +129,6 @@
       </div></div>
     <div class="mode-hint" id="modeHint" style="display:none">목적 프리셋만으로 분석합니다.
       항목별로 직접 조절하려면 <b>직접 조절</b>을 누르세요.</div>
-    <label class="decorr">
-      <input type="checkbox" id="decorrToggle">
-      <span>지표 중복 보정</span>
-      <em id="decorrNote"></em>
-    </label>
-    <div class="corr-box" id="corrBox"></div>
     <div class="weights" id="weights"></div>
     <div class="impact" id="impact"></div>
   </section>
@@ -211,11 +205,11 @@
 
   <div class="disclaimer">
     이 프로젝트는 <b>학습용 모델</b>이며 실제 투자 판단에 사용할 수 없습니다.
-    기본값은 8개 항목 모두 공개 통계를 참고해 배정한 값입니다. 분석 탭의 "공개 데이터
-    불러오기"를 누르면 기후·재생에너지·전력망 안정성·냉각 수자원·인터넷 인프라·토지 비용
-    6개는 World Bank·Open-Meteo 실측으로 바뀌고, <b>전력 비용·재해 위험 2개</b>는 무료 API가
-    없어 추정값으로 남습니다. 실제 보고서에 쓰려면 전력 단가는 IEA, 재해 위험도는
-    WorldRiskIndex 원자료로 교체해야 합니다.
+    "데이터센터 입지 선정 알고리즘" 문서의 5개 영역·16개 지표를 그대로 구현했으며,
+    기본값은 16개 지표 모두 공개 통계를 참고해 배정한 추정값입니다. 분석 탭의 "실측
+    연평균 기온 불러오기"를 누르면 <b>기온 하나만</b> Open-Meteo 실측으로 바뀌고,
+    나머지 15개는 무료 API가 없어 추정값으로 남습니다. 실제 보고서에 쓰려면 전력 단가는
+    IEA, 재해 위험도는 WorldRiskIndex 원자료로 교체해야 합니다.
   </div>
 </div></div></div>
 
