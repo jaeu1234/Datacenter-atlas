@@ -134,7 +134,7 @@ IPCC 중간 경로(SSP2-4.5)를 참고해 2035년 +1.1℃, 2050년 +2.2℃를 �
 | 정치 안정성 | [World Governance Indicators](https://info.worldbank.org/governance/wgi/) |
 | 경제 지표 | [World Bank](https://data.worldbank.org/) |
 | 기후 시나리오 | [IPCC AR6](https://www.ipcc.ch/report/ar6/syr/) |
-| 지도 | [OpenStreetMap](https://www.openstreetmap.org/) · CARTO · Esri · [Leaflet](https://leafletjs.com/) |
+| 지도 | [OpenStreetMap](https://www.openstreetmap.org/) · Esri · [Leaflet](https://leafletjs.com/) |
 
 ---
 

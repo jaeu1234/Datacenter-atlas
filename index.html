@@ -1383,12 +1383,12 @@ window.addEventListener('resize',()=>{ map.invalidateSize(); const z=coverZoom()
   if(map.getZoom()<z) map.setZoom(z); });
 
 const TILES = [
-  {name:'단순 지도',labels:false,url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png',
-   o:{attribution:'© OpenStreetMap, © CARTO',subdomains:'abcd',maxZoom:19}},
+  {name:'단순 지도',labels:false,url:'https://elevation3d.arcgis.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+   o:{attribution:'© Esri',maxNativeZoom:16,maxZoom:19}},
   {name:'자연 지형',labels:false,url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}',
    o:{attribution:'© Esri',maxNativeZoom:8,maxZoom:19}},
-  {name:'다크 지도',labels:false,url:'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
-   o:{attribution:'© OpenStreetMap, © CARTO',subdomains:'abcd',maxZoom:19}},
+  {name:'다크 지도',labels:false,url:'https://elevation3d.arcgis.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+   o:{attribution:'© Esri',maxNativeZoom:16,maxZoom:19}},
   {name:'표준 지도',labels:true,url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
    o:{attribution:'© OpenStreetMap contributors',maxZoom:19}},
 ];
@@ -3110,7 +3110,7 @@ function renderSources(){
         <div style="font-size:10.5px;color:var(--dim);margin-top:2px">${SOURCES[f.key].d}</div></td>
       <td>${SOURCES[f.key].unit || '—'}</td>
       <td style="color:${dataStatus[f.key].status==='real'?'var(--good)':'var(--mid)'}">${dataStatus[f.key].status==='real'?'실측':'배정값'}</td></tr>`).join('')}
-    <tr><td>지도</td><td style="text-align:left">OpenStreetMap · CARTO · Esri</td><td>실시간</td></tr>
+    <tr><td>지도</td><td style="text-align:left">OpenStreetMap · Esri</td><td>실시간</td></tr>
     </tbody></table>`;
 }
 

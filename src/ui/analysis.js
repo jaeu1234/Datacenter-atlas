@@ -577,7 +577,7 @@ function renderSources(){
         <div style="font-size:10.5px;color:var(--dim);margin-top:2px">${SOURCES[f.key].d}</div></td>
       <td>${SOURCES[f.key].unit || '—'}</td>
       <td style="color:${dataStatus[f.key].status==='real'?'var(--good)':'var(--mid)'}">${dataStatus[f.key].status==='real'?'실측':'배정값'}</td></tr>`).join('')}
-    <tr><td>지도</td><td style="text-align:left">OpenStreetMap · CARTO · Esri</td><td>실시간</td></tr>
+    <tr><td>지도</td><td style="text-align:left">OpenStreetMap · Esri</td><td>실시간</td></tr>
     </tbody></table>`;
 }
 
