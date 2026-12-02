@@ -123,4 +123,17 @@ console.log('✔ 직접 입력한 실측값이 추정값에 덮어쓰이지 않�
 
 const r = api.selfTest();
 console.log(`\n국가 ${api.RANKED_SET.length} · 데이터센터 ${api.SITES.length} · 지도 마커 ${api.GROUPS.length}`);
-process.exit(r.fail ? 1 : 0);
+
+/* ---- 계산 정확성 (tests/accuracy.js) ----
+   위 자체 점검은 "돌아가는지"를, 여기서는 "맞게 계산하는지"를 본다. */
+require('./accuracy.js').runAccuracy(script).then(res=>{
+  console.log('\n[계산 정확성]');
+  let group='';
+  res.forEach(x=>{
+    if(x.group!==group){ group=x.group; console.log(`  — ${group}`); }
+    console.log(`    ${x.ok?'✔':'✘'} ${x.name}${!x.ok&&x.detail?'  — '+x.detail:''}`);
+  });
+  const bad=res.filter(x=>!x.ok).length;
+  console.log(`[계산 정확성] 통과 ${res.length-bad} / 실패 ${bad}`);
+  process.exit(r.fail||bad ? 1 : 0);
+}).catch(e=>{ console.error('✘ 계산 정확성 검사 실행 오류:', e.stack||e.message); process.exit(1); });

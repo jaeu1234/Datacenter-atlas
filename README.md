@@ -177,14 +177,24 @@ MIT License — 자세한 내용은 [LICENSE](LICENSE) 참고
 ```bash
 npm ci             # 처음 한 번: 압축·접근성 검사 도구 설치 (package-lock.json 으로 버전 고정)
 node build.js      # src/ → index.html (압축)
-node tests/run.js  # 브라우저 없이 전체 실행 + 실측값 보존 검사 + 자체 점검 19항목
-node tests/e2e.js  # 실제 브라우저로 화면 점검 22항목 — 글자 대비·키보드 조작·axe 접근성 검사 포함 (Playwright 필요)
+node tests/run.js  # 브라우저 없이: 데이터 검사 + 자체 점검 19항목 + 계산 정확성 38항목(tests/accuracy.js)
+node tests/e2e.js  # 실제 브라우저로 화면 점검 50항목 (Playwright 필요)
 ```
 
 `tests/e2e.js` 는 Playwright 가 필요합니다. `npm ci` 가 버전을 고정해 설치하므로, 처음 한 번
 `npx playwright install chromium` 으로 브라우저만 받으면 됩니다. Leaflet CDN 에 접근할 수 없는 환경이라면
 `LEAFLET_DIR=<leaflet 패키지의 dist 폴더>` 를 주면 그 파일로 대신 엽니다.
-CI(GitHub Actions)는 두 테스트를 모두 돌리고, `index.html` 이 `src/` 최신 상태와 같은지도 확인합니다.
+테스트가 보는 것:
+- **계산 정확성** (`tests/accuracy.js`): 알고리즘 정의대로의 정답값(선형 환산·습도 규칙·영역 비중·가중 평균),
+  기후 시나리오가 바뀌어야 할 방향(기온·물 부족·재해 위험 증가, 냉각 점수 하락), 시뮬레이터 방향(PUE),
+  지점·격자 보정, 가짜 Open-Meteo 응답으로 연평균·실시간 기온 반영, 공유 링크 복원, CSV·보고서 값.
+- **화면** (`tests/e2e.js`): 검색·필터·탭·지도 클릭·키보드·롱프레스, 외부 데이터 반영(가짜 응답),
+  보고서 미리보기·내려받기·CSV·PDF·링크 복사, 배너, 공유 링크 열기, 글자 대비, axe 접근성, CSP 위반,
+  격자 성능 회귀(필터를 끄면 지도에서 떼는지), requestIdleCallback 없는 브라우저, '동작 줄이기'.
+
+계산을 일부러 틀리게 바꾼 18가지 경우(지표 방향·습도·비중·기후 방향·격자 감점·연평균 계산·공유 링크·필터 등)를
+모두 잡는 것을 확인했습니다. CI(GitHub Actions)는 모든 브랜치 푸시와 PR 에서 두 테스트를 돌리고,
+`index.html` 이 `src/` 최신 상태와 같은지도 확인합니다.
 
 **배포(Vercel)**: 빌드 결과 `index.html` 을 저장소에 커밋해 두는 방식이라 Vercel 에서는 빌드하지 않습니다.
 `vercel.json` 이 Vercel 의 설치·빌드 단계를 끄고 저장소 루트를 그대로 서비스하며(`package.json` 의

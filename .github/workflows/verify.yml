@@ -1,8 +1,9 @@
 name: Verify build
 
+# 작업 브랜치에 푸시할 때도 돌린다 — main 에 올라간 뒤에야 문제가 드러나지 않게.
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
 
