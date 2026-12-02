@@ -186,6 +186,11 @@ node tests/e2e.js  # 실제 브라우저로 화면 점검 22항목 — 글자 �
 `LEAFLET_DIR=<leaflet 패키지의 dist 폴더>` 를 주면 그 파일로 대신 엽니다.
 CI(GitHub Actions)는 두 테스트를 모두 돌리고, `index.html` 이 `src/` 최신 상태와 같은지도 확인합니다.
 
+**배포(Vercel)**: 빌드 결과 `index.html` 을 저장소에 커밋해 두는 방식이라 Vercel 에서는 빌드하지 않습니다.
+`vercel.json` 이 Vercel 의 설치·빌드 단계를 끄고 저장소 루트를 그대로 서비스하며(`package.json` 의
+`build` 스크립트를 보고 빌드를 시도하다 실패하는 것을 막는다), 응답 헤더로 다른 사이트의 iframe 삽입
+(클릭재킹)을 막고 MIME 추측·카메라/마이크/위치 권한을 끕니다.
+
 ```
 src/
   00-helpers.js            공용 헬퍼, 오류 핸들러
