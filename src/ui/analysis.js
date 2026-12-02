@@ -155,7 +155,7 @@ function radar(items,size=240,axes=DOMAINS){
   });
   axes.forEach((a,i)=>{const[x,y]=pt(i,R+16);
     const an=Math.abs(x-cx)<6?'middle':(x>cx?'start':'end');
-    g+=`<text x="${x}" y="${y+4}" style="fill:var(--muted)" font-size="9.5" text-anchor="${an}">${a.label}</text>`;});
+    g+=`<text x="${x}" y="${y+4}" style="fill:var(--muted)" font-size="11" text-anchor="${an}">${a.label}</text>`;});
   return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size}px">${g}</svg>`;
 }
 let dScore=null,dStars=null,dVerdict=null;
@@ -171,7 +171,7 @@ function buildDetail(){
       <div class="big" id="dScore"></div><div class="stars" id="dStars"></div></div>
     <div class="mrows">${FACTORS.map(f=>`<div class="mrow2">
       <div class="m2-top"><span class="lb">${f.label}</span>
-        <span class="vl">${c[f.key]}<span style="color:var(--dim);font-size:10px">점</span></span></div>
+        <span class="vl">${c[f.key]}<span style="color:var(--dim);font-size:var(--fs-1)">점</span></span></div>
       <div class="bar"><i style="width:${c[f.key]}%;background:${color(c[f.key])}"></i></div>
       <div class="m2-why">${reasonOf(f.key,c[f.key])}</div>
       <div class="m2-src">${(()=>{ const rv=rawText(c,f.key);
@@ -292,8 +292,10 @@ function syncPick(){
     const i=picked.indexOf(b.dataset.n);
     b.classList.toggle('on', i>=0);
     b.setAttribute('aria-pressed', i>=0);
+    // 차트 선 색은 테두리와 앞의 점으로만 알려 준다. 글자까지 그 색으로 칠하면
+    // 보라·파랑 계열은 어두운 바탕에서 대비가 4.5:1 에 못 미쳐 읽기 어려웠다.
     b.style.borderColor = i>=0 ? SERIES_COLORS[i%SERIES_COLORS.length] : '';
-    b.style.color = i>=0 ? SERIES_COLORS[i%SERIES_COLORS.length] : '';
+    b.style.setProperty('--sc', i>=0 ? SERIES_COLORS[i%SERIES_COLORS.length] : 'transparent');
   });
   renderSelected();
 }
@@ -335,7 +337,7 @@ function renderRankTrend(){
   let g=`<line x1="${padL}" y1="${padT}" x2="${W-padR}" y2="${padT}" stroke="rgba(133,178,224,0.18)"/>`;
   labels.forEach((lb,i)=>{
     g+=`<line x1="${xs[i]}" y1="${padT}" x2="${xs[i]}" y2="${H-padB}" stroke="rgba(133,178,224,0.14)"/>`;
-    g+=`<text x="${xs[i]}" y="${H-9}" style="fill:var(--muted)" font-size="10.5" text-anchor="middle">${lb}</text>`;
+    g+=`<text x="${xs[i]}" y="${H-9}" style="fill:var(--muted)" font-size="11" text-anchor="middle">${lb}</text>`;
   });
   // 시작·끝 순위 라벨은 SVG viewBox 와 함께 축소되면 좁은 화면(모바일)에서
   // 글자가 실제로는 7px 안팎까지 줄어 읽기 어려워진다. viewBox 크기와 무관하게
@@ -576,7 +578,7 @@ function renderSources(){
     ${FACTORS.map(f=>`<tr><td>${f.label}</td>
       <td style="text-align:left"><a href="${SOURCES[f.key].u}" target="_blank" rel="noopener"
         style="color:var(--accent);text-decoration:none">${SOURCES[f.key].n}</a>
-        <div style="font-size:10.5px;color:var(--dim);margin-top:2px">${SOURCES[f.key].d}</div></td>
+        <div style="font-size:var(--fs-1);color:var(--dim);margin-top:2px">${SOURCES[f.key].d}</div></td>
       <td>${SOURCES[f.key].unit || '—'}</td>
       <td style="color:${dataStatus[f.key].status==='real'?'var(--good)':'var(--mid)'}">${dataStatus[f.key].status==='real'?'실측':'배정값'}</td></tr>`).join('')}
     <tr><td>지도</td><td style="text-align:left">OpenStreetMap · Esri</td><td>실시간</td></tr>

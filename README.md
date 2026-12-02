@@ -162,7 +162,7 @@ MIT License — 자세한 내용은 [LICENSE](LICENSE) 참고
 npm ci             # 처음 한 번: 압축 도구 설치 (package-lock.json 으로 버전 고정)
 node build.js      # src/ → index.html (압축)
 node tests/run.js  # 브라우저 없이 전체 실행 + 실측값 보존 검사 + 자체 점검 19항목
-node tests/e2e.js  # 실제 브라우저로 화면 점검 19항목 (Playwright 필요)
+node tests/e2e.js  # 실제 브라우저로 화면 점검 20항목 — 글자 대비·크기 포함 (Playwright 필요)
 ```
 
 `tests/e2e.js` 는 Playwright 가 필요합니다(`npm install --no-save playwright` 후

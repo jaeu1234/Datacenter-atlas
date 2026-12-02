@@ -112,7 +112,8 @@ function labelVis(){
   });
 }
 function labelScale(){
-  const s=Math.max(9.5,Math.min(14,7.5+map.getZoom()*0.75));
+  // 세계 전체를 볼 때도 11px 아래로 줄이지 않는다 — 9.5px 은 마커 사이에서 거의 읽히지 않았다
+  const s=Math.max(11,Math.min(15,8+map.getZoom()*0.8));
   document.documentElement.style.setProperty('--label-size',s.toFixed(1)+'px');
 }
 
@@ -646,7 +647,8 @@ document.getElementById('zoomReset').onclick=goHome;
 // 축소했을 때 마커가 뭉쳐 보이지 않도록 크기만 조절한다 (지점은 항상 전부 표시)
 function updateMarkerScale(){
   const z=map.getZoom();
-  document.documentElement.style.setProperty('--mk-scale', z<2.5 ? 0.62 : z<4 ? 0.8 : 1);
+  // 세계 전체 화면에서 0.62배까지 줄이면 점이 5px, 묶음 숫자가 6px 남짓이 돼 보이지 않았다
+  document.documentElement.style.setProperty('--mk-scale', z<2.5 ? 0.75 : z<4 ? 0.88 : 1);
 }
 
 let zRaf=null;

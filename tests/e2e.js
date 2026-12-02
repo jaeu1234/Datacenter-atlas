@@ -109,7 +109,38 @@ async function routes(page, base){
     const csvHead=await page.evaluate(()=>toCSV().split('\n')[0]);
     check('CSV 머리글에 16개 지표', (csvHead.match(/,/g)||[]).length>=19);
 
-    // 8) 모바일 폭에서 탭 전환
+    // 8) 가시성: 지도 밖의 모든 글자가 배경 대비 4.5:1(큰 글자 3:1) 이상, 크기 11px 이상
+    //    작은 글자 크기나 흐린 색을 다시 들이면 여기서 잡힌다. 비활성 버튼도 읽혀야 하므로 포함한다.
+    const legibility=async()=>page.evaluate(()=>{
+      const parse=s=>{ const m=s.match(/rgba?\(([^)]+)\)/); if(!m) return null; const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1}; };
+      const lum=c=>{ const f=v=>{v/=255; return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);}; return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b); };
+      const over=(t,b)=>({r:t.r*t.a+b.r*(1-t.a), g:t.g*t.a+b.g*(1-t.a), b:t.b*t.a+b.b*(1-t.a), a:1});
+      const bad=[];
+      document.querySelectorAll('body *').forEach(e=>{
+        const txt=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim(); if(!txt) return;
+        const rc=e.getBoundingClientRect(); if(!rc.width||!rc.height) return;
+        const cs=getComputedStyle(e); if(cs.visibility==='hidden') return;
+        const size=parseFloat(cs.fontSize);
+        if(size<11 && !e.closest('.leaflet-control-attribution')) bad.push(`${txt.slice(0,12)} ${size}px`);
+        const stack=[]; let x=e, onMap=false, op=1;
+        for(let y=e;y;y=y.parentElement) op*=+getComputedStyle(y).opacity;
+        if(op<0.05) return;   // 닫혀서 투명해진 패널 안의 글자는 보이지 않으므로 제외
+        while(x&&x.nodeType===1){ if(x.classList.contains('leaflet-container')){ onMap=true; break; }
+          const c=parse(getComputedStyle(x).backgroundColor); if(c&&c.a>0) stack.push(c); if(c&&c.a>=1) break; x=x.parentElement; }
+        if(onMap) return;   // 지도 타일 위 글자는 배경색을 알 수 없다(외곽선으로 처리)
+        let bg={r:10,g:25,b:48,a:1}; for(let i=stack.length-1;i>=0;i--) bg=over(stack[i],bg);
+        const fg0=parse(cs.color); if(!fg0) return; const fg=over({...fg0,a:fg0.a*op},bg);
+        const L1=lum(fg),L2=lum(bg), ratio=(Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05);
+        const need=(size>=24||(size>=18.66&&+cs.fontWeight>=700))?3:4.5;
+        if(ratio<need) bad.push(`${txt.slice(0,12)} ${ratio.toFixed(2)}:1`);
+      });
+      return bad;
+    });
+    const legBad=[];
+    for(const t of ['map','analysis','compare']){ await page.click(`.tab[data-t="${t}"]`); legBad.push(...await legibility()); }
+    check('글자 대비 4.5:1·크기 11px 이상', legBad.length===0, [...new Set(legBad)].slice(0,6).join(' / '));
+
+    // 9) 모바일 폭에서 탭 전환
     await page.setViewportSize({width:390,height:844});
     for(const t of ['map','analysis','compare']) await page.click(`.tab[data-t="${t}"]`);
     check('모바일 탭 전환', true);

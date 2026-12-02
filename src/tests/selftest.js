@@ -59,7 +59,7 @@ function selfTest(){
   ok('가중치 변경 시 순위 캐시 갱신', s1!==s2);
 
   console.log(`%c[Atlas 자체 점검] 통과 ${pass} / 실패 ${fail}`,
-    `color:${fail?'#D2634A':'#4FBF87'};font-weight:bold`);
+    `color:${fail?'#E07258':'#4FBF87'};font-weight:bold`);
   out.forEach(([o,n,d])=>console.log(`  ${o?'✔':'✘'} ${n}${d?'  — '+d:''}`));
   return {pass, fail};
 }

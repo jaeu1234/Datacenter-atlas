@@ -120,6 +120,6 @@ function ranked(){
   if(!_rankCache) _rankCache = RANKED_SET.map(c=>adjust(c)).sort((a,b)=>b.score-a.score);
   return _rankCache;
 }
-const color = s => s>=85?'#4FBF87' : s>=65?'#E0A63F' : '#D2634A';
+const color = s => s>=85?'#4FBF87' : s>=65?'#E0A63F' : '#E07258';
 const scoreTier = s => s>=85?'good' : s>=65?'mid' : 'bad';
 const stars = s => { const n=Math.round(s/20); return '★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(0,5-n); };
