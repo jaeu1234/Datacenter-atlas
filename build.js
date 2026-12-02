@@ -42,8 +42,13 @@ function loadMinifiers(){
   try{
     return { terser:require('terser'), CleanCSS:require('clean-css'), html:require('html-minifier-terser') };
   }catch(e){
-    console.error("✘ 압축 도구가 없습니다. 먼저 'npm ci' (또는 npm install) 를 실행하세요.");
-    process.exit(1);
+    // 설치가 안 된 경우만 설치 안내를 띄운다. 그 밖의 오류(도구 내부 오류 등)는 원래 메시지를 그대로 보여 줘야
+    // 엉뚱하게 재설치만 반복하지 않는다.
+    if(e && e.code==='MODULE_NOT_FOUND' && /'(terser|clean-css|html-minifier-terser)'/.test(e.message)){
+      console.error("✘ 압축 도구가 없습니다. 먼저 'npm ci' (또는 npm install) 를 실행하세요.");
+      process.exit(1);
+    }
+    throw e;
   }
 }
 async function minifyAll(script, styles, template){

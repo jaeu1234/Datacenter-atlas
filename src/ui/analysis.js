@@ -595,18 +595,23 @@ function renderSources(){
      'era'       기후 시나리오 변경
      'selection' 선택 국가 변경
      'filter'    지도 필터 변경
-     'data'      실제 데이터 연동 등 원본이 바뀜
+     'data'      실제 데이터 연동 등 원본이 바뀜 (연평균 기온 tc 포함 → 지도 격자도 다시 만든다)
+     'live'      실시간 기온만 바뀜 — 'data' 와 같지만 격자는 그대로 둔다.
+                 격자 칸은 기온을 연평균(tc)으로 정하므로 실시간 값과 무관하고, 10분마다
+                 2천여 칸을 다시 만들면 필터를 켜 둔 동안 화면이 멈춘다.
 */
 function refresh(scope='weights'){
   // 국가 선택만 바뀐 경우 점수는 그대로다 — 순위·마커 색·지도 격자를 다시 계산하지 않는다
   const scoresChanged = scope!=='selection';
   if(scoresChanged) invalidateRank();
-  if(scope==='data'){ _cuts=null; resetGrid(); }
+  const dataChanged = scope==='data'||scope==='live';
+  if(dataChanged) _cuts=null;
+  if(scope==='data') resetGrid();
 
   // 1) 가벼운 갱신 — 드래그 중에도 매 프레임 안전한 것들
   updateRankList();
   // 상세 패널을 새로 만들면(buildDetail) 그 안에서 무거운 패널까지 함께 그린다
-  const rebuilt = scope==='selection'||scope==='era'||scope==='data';
+  const rebuilt = scope==='selection'||scope==='era'||dataChanged;
   if(rebuilt) buildDetail();
   else updateDetailScore();
   // 레이더·순위 추세 재계산은 비교 탭이 보일 때만 한다 — 다른 탭에서 가중치를 조작할 때마다
@@ -626,5 +631,5 @@ function refresh(scope='weights'){
   }
 
   // 3) 원본 데이터가 바뀐 경우에만 필요한 것들
-  if(scope==='data'){ renderDataPanel(); renderSources(); }
+  if(dataChanged){ renderDataPanel(); renderSources(); }
 }

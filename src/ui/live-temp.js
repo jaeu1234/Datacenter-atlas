@@ -37,7 +37,7 @@ async function fetchLive(){
     liveFetching=false;
   }
   renderLive();
-  refresh('data');
+  refresh('live');
 }
 // 기온(raw °C)과 거기서 파생되는 외기냉각 비율을 함께 갱신해야 점수 엔진에 실제로 반영된다
 function applyTemp(){
@@ -57,7 +57,7 @@ function setLive(on){
     if(filterMode!=='off') paintGrid();
   }
   if(on){ fetchLive(); liveTimer=setInterval(fetchLive,600000); }
-  else{ applyTemp(); renderLive(); refresh('data'); }
+  else{ applyTemp(); renderLive(); refresh('live'); }
 }
 function renderLive(){
   const el=document.getElementById('liveBar');

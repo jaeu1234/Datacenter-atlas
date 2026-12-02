@@ -180,7 +180,10 @@ const FILTERS=[{id:'off',l:'끄기'},{id:'total',l:'종합 적합도'},...FACTOR
 
 /* 격자(약 2,200칸)는 칸마다 최근접 기준점·바다를 찾고 사각형을 만들어야 해서, 색상 필터를 처음
    켤 때 휴대폰에서 0.4초가량 화면이 멈췄다. 시작 후 브라우저가 한가할 때(prewarmGrid) 위도 한
-   줄씩, 사각형 50개씩 미리 만들어 두고, 다 만들기 전에 필터를 켜면 남은 부분만 그 자리에서 마저 만든다. */
+   줄씩, 사각형 50개씩 미리 만들어 두고, 다 만들기 전에 필터를 켜면 남은 부분만 그 자리에서 마저 만든다.
+   단, 지도에 붙이는 것은 필터가 켜져 있는 동안뿐이다. 붙어 있으면 보이지 않아도 확대·이동할 때마다
+   2천여 칸의 위치를 다시 계산해, 필터를 안 쓰는 사람까지 확대가 두 배 느려졌다(4배 느린 CPU 기준
+   80ms→160ms). 필터를 켜고 끌 때 붙였다 떼는 비용(수십 ms)이 그보다 훨씬 싸다. */
 const GRID_LA=2.5, GRID_LO=3, GRID_LAT0=-56, GRID_LAT1=80;
 let _gridLat=GRID_LAT0, _gridPartial=[], _gridRectsMade=[];
 function resetGrid(){
@@ -214,16 +217,12 @@ function gridRow(){
   return !!gridCells;
 }
 function buildGrid(){ while(!gridRow()); return gridCells; }
-// 사각형을 n개까지 더 만들어 지도에 붙인다. 채우기(fill)를 꺼 둔 채로 붙이므로 보이지도 않고
-// 캔버스에 칠할 것도 없다. 2천여 개를 한꺼번에 지도에 붙이는 데만 휴대폰에서 0.2초 가까이 걸려,
-// 이것까지 나눠서 미리 해 둔다. 다 만들었으면 true
-const GRID_HIDDEN={fill:false};
+// 사각형을 n개까지 더 만들어 (지도에 붙지 않은) gridLayer 에 넣어 둔다. 다 만들었으면 true
 function gridRectBatch(n){
   if(gridRects) return true;
-  if(!map.hasLayer(gridLayer)) gridLayer.addTo(map);
   const cells=buildGrid(), end=Math.min(cells.length, _gridRectsMade.length+n);
   for(let i=_gridRectsMade.length;i<end;i++){
-    const r=L.rectangle(cells[i].bounds,{renderer:gridRenderer,stroke:false,interactive:false,...GRID_HIDDEN});
+    const r=L.rectangle(cells[i].bounds,{renderer:gridRenderer,stroke:false,interactive:false});
     r._m=cells[i].m; gridLayer.addLayer(r); _gridRectsMade.push(r);
   }
   if(_gridRectsMade.length===cells.length){
@@ -240,9 +239,15 @@ function prewarmGrid(){
   const idle=window.requestIdleCallback ? (cb=>window.requestIdleCallback(cb))
     : (cb=>setTimeout(()=>{ const t0=Date.now(); cb({timeRemaining:()=>Math.max(0, 8-(Date.now()-t0))}); },50));
   const step=deadline=>{
-    while(deadline.timeRemaining()>2){
-      if(!gridCells){ gridRow(); continue; }
-      if(gridRectBatch(50)){ _gridWarming=false; return; }
+    try{
+      while(deadline.timeRemaining()>2){
+        if(!gridCells){ gridRow(); continue; }
+        if(gridRectBatch(50)){ _gridWarming=false; return; }
+      }
+    }catch(e){
+      // 미리 만들기는 최적화일 뿐이다 — 실패하면 멈추고, 필터를 켤 때 paintGrid 가 그 자리에서 만든다.
+      // 진행 표시를 풀어 둬야 다음 resetGrid() 때 다시 시도할 수 있다.
+      _gridWarming=false; console.warn('격자 미리 만들기 중단:', e); return;
     }
     idle(step);
   };
@@ -270,16 +275,15 @@ function gridVis(){
 }
 function paintGrid(){
   if(filterMode==='off'){
-    // 레이어를 지도에서 통째로 뗐다 다시 붙이면(2천여 개 사각형) 30~40ms가 걸린다.
-    // 실제 재계산은 3ms도 안 걸리므로, 떼지 말고 채우기만 꺼 둔다.
-    if(gridRects) gridRects.forEach(r=>r.setStyle(GRID_HIDDEN));
+    // 꺼져 있는 동안은 지도에서 떼어 둔다 — 위의 격자 설명 참고
+    if(map.hasLayer(gridLayer)) map.removeLayer(gridLayer);
     document.getElementById('gridHint').style.display='none';
     renderLegend(); return;
   }
   if(!gridRects) gridRectBatch(Infinity);   // 미리 만들어 두지 못한 나머지만 마저 만든다
-  gridRects.forEach(r=>r.setStyle({fill:true,fillColor:heat(cellValue(r._m,filterMode)),fillOpacity:0.5}));
-  if(!map.hasLayer(gridLayer)) gridLayer.addTo(map);
-  gridVis(); renderLegend();
+  // 색을 먼저 정하고 붙여야 붙이는 순간 한 번만 그린다
+  gridRects.forEach(r=>r.setStyle({fillColor:heat(cellValue(r._m,filterMode)),fillOpacity:0.5}));
+  gridVis(); renderLegend();   // 지도에 붙이는 것은 gridVis 가 확대 수준을 보고 정한다
 }
 function renderLegend(){
   const b=document.getElementById('legendBody'), t=document.getElementById('legendTitle');
@@ -401,12 +405,11 @@ function siteEval(s){
   return s._eval;
 }
 function computeSiteEval(s){
-  // 지점→기준점 매핑과 위도 기반 기온은 고정값이므로 최초 1회만 계산한다
-  if(!s._ref){
-    s._ref=nearest(s.lat,s.lng,true).ref;
-    s._est=s._ref.tc + (estTemp(s.lat) - estTemp(s._ref.lat));
-  }
-  const ref=s._ref, est=s._est;
+  // 지점→기준점 매핑은 좌표만으로 정해지므로 최초 1회만 찾는다.
+  // 기온은 매번 계산한다 — "실측 연평균 기온 불러오기"가 기준 국가의 tc 를 바꾸면
+  // 격자·지도 클릭 평가와 똑같이 지점 점수에도 반영돼야 한다(처음 값을 저장해 두면 어긋난다).
+  if(!s._ref) s._ref=nearest(s.lat,s.lng,true).ref;
+  const ref=s._ref, est=ref.tc + (estTemp(s.lat) - estTemp(ref.lat));
   // 기온만 지점의 정확한 위도로 다시 추정하고, 나머지 15개 지표는 기준 국가 원자료를 그대로 쓴다
   const raw={...ref, lat:s.lat}; setTempC(raw, est);
   const adj=adjustedRaw(raw);
