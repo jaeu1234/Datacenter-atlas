@@ -11,12 +11,12 @@ const script=concatScript();
 const noop=()=>{};
 const el=()=>({ style:{setProperty:noop}, dataset:{}, classList:{add:noop,remove:noop,toggle:noop,contains:()=>false},
   addEventListener:noop, removeEventListener:noop, appendChild:noop, insertAdjacentHTML:noop, removeChild:noop,
-  insertBefore:noop, firstChild:null, nextSibling:null,
+  insertBefore:noop, firstChild:null, nextSibling:null, contains:()=>false, getClientRects:()=>[],
   setAttribute:noop, getAttribute:()=>null, querySelector:()=>el(), querySelectorAll:()=>[],
   getBoundingClientRect:()=>({left:0,top:0,width:800,height:600}), textContent:'', innerHTML:'',
   scrollIntoView:noop, click:noop, focus:noop, value:'', closest:()=>el() });
 const layer=()=>({ on:()=>layer(), off:()=>layer(), addTo:()=>layer(), removeLayer:noop, addLayer:noop,
-  clearLayers:noop, bringToBack:noop, bringToFront:noop, setStyle:noop, setZIndexOffset:noop });
+  clearLayers:noop, bringToBack:noop, bringToFront:noop, setStyle:noop, setZIndexOffset:noop, getElement:()=>null });
 global.window={addEventListener:noop, location:{search:'',href:'file:///x',hash:''}};
 global.document={ getElementById:()=>el(), querySelector:()=>el(), querySelectorAll:()=>[],
   createElement:()=>el(), createDocumentFragment:()=>el(), body:el(),

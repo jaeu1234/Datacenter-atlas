@@ -14,22 +14,24 @@ buildRankList(); updateRankList(); buildDetail(); buildCompare(); updateMarkerCo
 renderEras(); renderSources();
 /* ---- 아코디언: 분석 탭의 긴 섹션을 접을 수 있게 ---- */
 function setupAccordion(){
-  document.querySelectorAll('#analysisPane section').forEach(sec=>{
+  document.querySelectorAll('#analysisPane section').forEach((sec,i)=>{
     const body=sec.querySelector('.ai-box,.detail,.break-box,.sim-box,.site-cmp');
     if(!body) return;
-    const head=sec.querySelector('.sec-head');
+    const head=sec.querySelector('.sec-head'), h2=head.querySelector('h2');
     head.classList.add('collapsible');
-    head.insertAdjacentHTML('beforeend','<span class="acc-arrow">▾</span>');
-    head.setAttribute('role','button');
-    head.setAttribute('tabindex','0');
-    head.setAttribute('aria-expanded','true');
-    const toggle=()=>{
+    head.insertAdjacentHTML('beforeend','<span class="acc-arrow" aria-hidden="true">▾</span>');
+    // 예전엔 머리줄 전체에 role=button 을 줬는데, 그러면 안의 <h2> 가 제목으로 인식되지 않아
+    // 화면 낭독기의 '제목으로 이동'에서 분석 탭 섹션이 사라졌다. 제목 안에 진짜 버튼을 넣는다.
+    if(!body.id) body.id='acc-body-'+i;
+    const btn=document.createElement('button');
+    btn.type='button'; btn.className='acc-btn';
+    btn.setAttribute('aria-expanded','true'); btn.setAttribute('aria-controls', body.id);
+    while(h2.firstChild) btn.appendChild(h2.firstChild);
+    h2.appendChild(btn);
+    // 머리줄 어디를 눌러도 접히게 한다. 버튼을 누르면(Enter·Space 포함) 클릭이 머리줄로 올라와 한 번만 처리된다
+    head.addEventListener('click',()=>{
       const closed=sec.classList.toggle('closed');
-      head.setAttribute('aria-expanded', String(!closed));
-    };
-    head.addEventListener('click',toggle);
-    head.addEventListener('keydown',e=>{
-      if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(); }
+      btn.setAttribute('aria-expanded', String(!closed));
     });
   });
 }
@@ -77,7 +79,7 @@ $('repPDF').onclick=()=>{
 };
 $('repShare').onclick=async ()=>{
   const url=shareURL();
-  try{ await navigator.clipboard.writeText(url); $('repShare').textContent='링크가 복사되었습니다'; }
+  try{ await navigator.clipboard.writeText(url); $('repShare').textContent='링크가 복사되었습니다'; announce('분석 결과 링크를 복사했습니다'); }
   catch(e){ prompt('아래 링크를 복사하세요', url); }
   setTimeout(()=>{ $('repShare').textContent='분석 결과 링크 복사'; },2200);
 };
@@ -112,7 +114,7 @@ function syncQuickNavHeight(){
   window.addEventListener('resize', syncQuickNavHeight);
   chips.forEach(b=>b.addEventListener('click',()=>{
     const target=$(b.dataset.jump);
-    if(target) target.scrollIntoView({behavior:'smooth', block:'start'});
+    if(target) target.scrollIntoView({behavior:reducedMotion()?'auto':'smooth', block:'start'});
   }));
   const targets=chips.map(b=>$(b.dataset.jump)).filter(Boolean);
   const scrollRoot=document.querySelector('#analysisPane .scroll');

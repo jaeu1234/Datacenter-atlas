@@ -1,7 +1,9 @@
 /* ============ 4. 지도 ============ */
 const map = L.map('map',{zoomControl:false,worldCopyJump:true,minZoom:0,maxZoom:12,
   zoomSnap:0.5,zoomDelta:0.5,wheelPxPerZoomLevel:90,
-  maxBounds:[[-85,-Infinity],[85,Infinity]],maxBoundsViscosity:0.8});
+  maxBounds:[[-85,-Infinity],[85,Infinity]],maxBoundsViscosity:0.8,
+  // '동작 줄이기'를 켠 사람에게는 확대·축소·타일 전환을 애니메이션 없이 바로 보여 준다
+  ...(reducedMotion()?{zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}:{})});
 
 function coverZoom(){
   const s = map.getSize();
@@ -166,10 +168,22 @@ GROUPS.forEach(g=>{
       <div class="ring2"></div><div class="ring"></div><div class="core"></div>
       ${n>1?`<span class="mk-count">${n}</span>`:''}</div>`})}).addTo(map);
   mk.on('click',()=>openGroup(g.id));
-  mk.on('add',()=>{ applyMarkerColor(g); requestAnimationFrame(()=>applyMarkerColor(g)); });
+  mk.on('add',()=>{ applyMarkerColor(g); requestAnimationFrame(()=>applyMarkerColor(g)); bindMarkerKeys(mk,()=>openGroup(g.id)); });
+  bindMarkerKeys(mk,()=>openGroup(g.id));
   markers[g.id]=mk;
 });
 function updateMarkerColors(){ GROUPS.forEach(applyMarkerColor); }
+/* Leaflet 1.9 마커는 Tab 으로 초점은 받지만(role=button), Enter 는 팝업이 연결된 마커에서만
+   처리한다. 이 앱은 클릭으로 옆 패널을 열기 때문에 키보드로는 아무 일도 일어나지 않았다.
+   버튼과 똑같이 Enter·Space 로 열리게 직접 연결한다. (지도를 다시 붙이면 요소가 새로 생길 수 있어
+   'add' 때마다 확인하고, 같은 요소에 두 번 걸지 않는다) */
+function bindMarkerKeys(mk, open){
+  const el=mk.getElement(); if(!el || el._kbBound) return;
+  el._kbBound=true;
+  el.addEventListener('keydown',e=>{
+    if(e.key==='Enter' || e.key===' '){ e.preventDefault(); e.stopPropagation(); open(); }
+  });
+}
 
 /* ---- 색상 필터(그리드) ---- */
 const gridRenderer=L.canvas({padding:0.5});
@@ -380,21 +394,48 @@ function whyHere(x){
 const mpanel=document.getElementById('mpanel'), mpanelIn=document.getElementById('mpanelIn');
 let probeMarker=null;
 
+/* 옆 패널의 초점 관리
+   - 열 때: 패널로 초점을 옮겨, 키보드·화면 낭독기 사용자가 방금 열린 내용을 바로 읽게 한다.
+            패널 본문(tabindex=-1)이 초점을 받으므로 방향키로 스크롤도 된다.
+   - 닫을 때: 패널 안에 초점이 있었다면 패널을 연 요소(마커·검색창 등)로 되돌린다.
+   - 닫혀 있는 동안은 inert — 너비 0으로 숨긴 패널 안 버튼에 Tab 이 들어가지 않는다. */
+let _panelOpener=null;
 function closePanel(){
+  const hadFocus=mpanel.contains(document.activeElement);
   if(activeId!==null){ document.getElementById(`mk-${activeId}`)?.classList.remove('selected'); activeId=null; }
   if(probeMarker){ map.removeLayer(probeMarker); probeMarker=null; }
   mpanel.classList.remove('open');
+  mpanel.inert=true;
   document.getElementById('map').classList.remove('panel-open');
+  if(hadFocus){
+    const o=_panelOpener;
+    if(o && document.contains(o) && o.getClientRects().length) o.focus({preventScroll:true});
+    else document.getElementById('map').focus({preventScroll:true});
+  }
+  _panelOpener=null;
 }
 // 패널이 열려 있는 동안 범례·필터를 숨겨야 하는 화면 폭인지는 CSS(.panel-open)가 판단한다.
 function openPanel(){
+  const a=document.activeElement;
+  if(a && a!==document.body && !mpanel.contains(a)) _panelOpener=a;
   mpanel.classList.add('open');
+  mpanel.inert=false;
+  const h=mpanelIn.querySelector('h2');
+  mpanel.setAttribute('aria-label', h ? h.textContent.trim() : '지점 평가');
   document.getElementById('map').classList.add('panel-open');
+  mpanelIn.focus({preventScroll:true});
 }
+// 패널 안이나 지도에서 Esc 를 누르면 닫는다(검색창의 Esc 는 검색 결과 닫기로 따로 처리)
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape' || !mpanel.classList.contains('open')) return;
+  if(!(mpanel.contains(e.target) || document.getElementById('map').contains(e.target))) return;
+  e.preventDefault(); closePanel();
+});
 // 지도를 클릭·롱프레스한 위치, 또는 검색으로 고른 국가 위치에 표시하는 공용 핀
 function placePin(ll){
   if(probeMarker) map.removeLayer(probeMarker);
-  probeMarker=L.marker(ll,{icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],
+  // 위치 표시용일 뿐 누를 수 없으므로, 이름 없는 버튼으로 Tab 에 잡히지 않게 한다
+  probeMarker=L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],
     html:'<div class="probe-pin"><div class="probe-core"></div><div class="probe-ring"></div></div>'})}).addTo(map);
 }
 // 실제 운영 중인 지점은 인프라가 이미 갖춰져 있으므로 원거리 감점을 적용하지 않는다
@@ -439,7 +480,7 @@ function openGroup(gid, siteId){
   if(activeId!==null) document.getElementById(`mk-${activeId}`)?.classList.remove('selected');
   activeId=gid;
   document.getElementById(`mk-${gid}`)?.classList.add('selected');
-  map.panTo([g.lat,g.lng],{animate:true});
+  map.panTo([g.lat,g.lng],{animate:!reducedMotion()});
 
   const ranked=g.sites.map(x=>({x, r:siteEval(x)})).sort((a,b)=>b.r.total-a.r.total);
   const cur = ranked.find(o=>o.x.id===siteId) || ranked[0];
@@ -463,7 +504,7 @@ function openGroup(gid, siteId){
 
   mpanelIn.innerHTML=`
     <div class="p-eyebrow"><span>운영 중 데이터센터${g.sites.length>1?` // ${g.sites.length}곳`:''}</span>
-      <span class="p-close" id="cbtn">닫기 ✕</span></div>
+      <button type="button" class="p-close" id="cbtn" aria-label="패널 닫기">닫기 ✕</button></div>
     ${g.sites.length>1
       ? `<h2>${esc(mainCountry)} · ${esc(cityLabel(g))}</h2>
          <div class="sub">서로 다른 사업자 ${g.sites.length}곳이 모여 있습니다${countryCount>1?` · ${countryCount}개국에 걸쳐 있음`:''}</div>`
@@ -571,7 +612,7 @@ function renderProbe(r){
   const badFactors=es.slice(-3).reverse().filter(e=>e.v<65);
   mpanelIn.innerHTML=`
     <div class="p-eyebrow"><span>지점 평가 // ${r.lat.toFixed(2)}°, ${r.lng.toFixed(2)}°</span>
-      <span class="p-close" id="cbtn">닫기 ✕</span></div>
+      <button type="button" class="p-close" id="cbtn" aria-label="패널 닫기">닫기 ✕</button></div>
     <h2>${grade}</h2>
     <div class="sub">기준 국가: ${r.ref.n.replace('\n','')}${r.elev!==null?` · 해발 ${Math.round(r.elev)}m`:''}</div>
     <div class="score-block"><div class="num" style="color:${c}">${r.total.toFixed(1)}<small>/100</small></div>
@@ -610,7 +651,7 @@ async function probeAt(ll){
   // 좌클릭(지도 클릭)과 같은 육지/바다 판정을 적용한다 — 이게 없으면 우클릭·롱프레스로는
   // 바다 한가운데를 눌러도 "지점 평가" 패널이 그럴듯하게 떠 버린다.
   const {dist}=nearest(ll.lat, ll.lng, true);
-  if(dist>900 || nearestSea(ll.lat, ll.lng)<dist) return;
+  if(dist>900 || nearestSea(ll.lat, ll.lng)<dist) return false;
   if(activeId!==null){ document.getElementById(`mk-${activeId}`)?.classList.remove('selected'); activeId=null; }
   placePin(ll);
   mpanelIn.innerHTML='<div class="placeholder"><div class="glyph"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 3" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg></div><p>이 지점을 평가하는 중입니다…</p></div>';
@@ -621,6 +662,15 @@ map.on('contextmenu',e=>probeAt(e.latlng));
 
 let longPressTimer=null, pressOrigin=null;
 const mapEl=document.getElementById('map');
+// 키보드로도 지점 평가를 할 수 있게: 지도 자체에 초점이 있을 때 Enter → 화면 가운데 지점을 평가한다.
+// (방향키 이동·+/- 확대는 Leaflet 이 이미 처리한다. 마커의 Enter 는 마커가 먼저 받아 여기까지 오지 않는다)
+mapEl.addEventListener('keydown',e=>{
+  if(e.key!=='Enter' || e.target!==mapEl) return;
+  e.preventDefault();
+  probeAt(map.getCenter()).then(ok=>{
+    if(ok===false) announce('화면 가운데가 바다라 평가하지 않습니다. 방향키로 지도를 육지로 옮긴 뒤 다시 Enter를 누르세요.');
+  });
+});
 function cancelLongPress(){ if(longPressTimer){ clearTimeout(longPressTimer); longPressTimer=null; } }
 mapEl.addEventListener('touchstart',e=>{
   if(e.touches.length!==1) return;
@@ -671,7 +721,8 @@ let searchHits=[], searchActiveIdx=-1;
 // 스크린리더가 화살표 키 탐색이 가능한 상태라는 걸 안다.
 function setSearchExpanded(open){ $('searchInput').setAttribute('aria-expanded', open?'true':'false'); }
 function selectSearchHit(h){
-  map.flyTo([h.lat,h.lng], Math.max(map.getZoom(), 4.5), {duration:0.8});
+  if(reducedMotion()) map.setView([h.lat,h.lng], Math.max(map.getZoom(), 4.5), {animate:false});
+  else map.flyTo([h.lat,h.lng], Math.max(map.getZoom(), 4.5), {duration:0.8});
   if(h.type==='site') selectSite(h.id);
   else {
     selected=h.n; refresh('selection'); showCountryCard(h.n, {lat:h.lat,lng:h.lng});
@@ -729,7 +780,9 @@ function runSearch(q){
     x.label.toLowerCase().includes(term) || (x.sub||'').toLowerCase().includes(term)
     || (x.alias||'').toLowerCase().includes(term)).slice(0,7);
   searchHits=hits;
-  if(!hits.length){ box.innerHTML='<div class="sr-empty">검색 결과가 없습니다</div>'; box.style.display='block'; setSearchExpanded(true); return; }
+  if(!hits.length){ box.innerHTML='<div class="sr-empty">검색 결과가 없습니다</div>'; box.style.display='block'; setSearchExpanded(true);
+    announce('검색 결과가 없습니다'); return; }
+  announce(`검색 결과 ${hits.length}개. 아래 방향키로 고르고 Enter를 누르세요.`);
   box.innerHTML=hits.map((h,i)=>
     `<button type="button" class="sr" role="option" id="sr-item-${i}" data-i="${i}"><span class="sr-nm">${esc(h.label)}</span><span class="sr-sub">${esc(h.sub)}</span></button>`).join('');
   box.style.display='block'; setSearchExpanded(true);
@@ -748,7 +801,7 @@ function showCountryCard(name, ll){
   else if(probeMarker){ map.removeLayer(probeMarker); probeMarker=null; }
   mpanelIn.innerHTML=`
     <div class="p-eyebrow"><span>국가 분석 // ${c.region||''}</span>
-      <span class="p-close" id="cbtn">닫기 ✕</span></div>
+      <button type="button" class="p-close" id="cbtn" aria-label="패널 닫기">닫기 ✕</button></div>
     <h2>${c.n}</h2>
     <div class="sub">${sites.length?`데이터센터 ${sites.length}곳 운영 중`:'수록된 데이터센터 없음'}
       · ${ERAS[era].label} 기준</div>

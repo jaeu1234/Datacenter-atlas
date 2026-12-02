@@ -62,3 +62,20 @@ window.addEventListener('unhandledrejection', e=>{
   console.error('[Atlas] 처리되지 않은 Promise 오류:', e.reason);
 });
 
+
+/* ---- 접근성 공용 도구 ---- */
+// 화면 낭독기에 짧은 문장을 알린다(#srStatus, aria-live="polite").
+// 같은 문장을 연달아 넣으면 읽지 않는 낭독기가 있어, 한 번 비운 뒤 잠시 후 넣는다.
+// 짧은 시간에 여러 번 불리면 마지막 문장만 읽는다(슬라이더를 연달아 움직일 때 등).
+let _announceTimer=null;
+function announce(msg){
+  const box=document.getElementById('srStatus'); if(!box) return;
+  clearTimeout(_announceTimer);
+  box.textContent='';
+  _announceTimer=setTimeout(()=>{ box.textContent=msg; }, 120);
+}
+// OS 의 '동작 줄이기' 설정 — 켜져 있으면 지도 비행·부드러운 스크롤 같은 움직임을 생략한다
+function reducedMotion(){
+  try{ return typeof window.matchMedia==='function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  catch(e){ return false; }
+}

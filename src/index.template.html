@@ -19,9 +19,12 @@
 </head>
 <body>
 
+<!-- 키보드 사용자가 머리말·안내를 건너뛰고 바로 본문으로 가는 링크. 초점을 받을 때만 보인다 -->
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
 <header>
   <div class="hd-top">
-    <div class="brand">DataCenter <span>Atlas</span></div>
+    <h1 class="brand">DataCenter <span>Atlas</span></h1>
     <div class="search-box">
       <input type="text" id="searchInput" placeholder="국가 · 기업 검색" autocomplete="off" aria-label="국가 또는 기업 검색" role="combobox" aria-expanded="false" aria-controls="searchResults">
       <div class="search-results" id="searchResults" role="listbox" aria-label="검색 결과"></div>
@@ -32,14 +35,14 @@
     </div>
   </div>
   <div class="tabs" role="tablist" aria-label="화면 전환">
-    <button class="tab on" data-t="map" role="tab" aria-selected="true" aria-controls="mapPane">지도</button>
-    <button class="tab" data-t="analysis" role="tab" aria-selected="false" aria-controls="analysisPane">분석</button>
-    <button class="tab" data-t="compare" role="tab" aria-selected="false" aria-controls="comparePane">비교</button>
+    <button class="tab on" data-t="map" id="tab-map" role="tab" aria-selected="true" aria-controls="mapPane">지도</button>
+    <button class="tab" data-t="analysis" id="tab-analysis" role="tab" aria-selected="false" aria-controls="analysisPane" tabindex="-1">분석</button>
+    <button class="tab" data-t="compare" id="tab-compare" role="tab" aria-selected="false" aria-controls="comparePane" tabindex="-1">비교</button>
   </div>
 </header>
 
-<div class="notice-banner" id="dataBanner">
-  <span class="nb-icon">ⓘ</span>
+<aside class="notice-banner" id="dataBanner" aria-label="학습용 모델 안내">
+  <span class="nb-icon" aria-hidden="true">ⓘ</span>
   <span class="nb-text"><b>고교 심화 탐구용 학습 모델입니다.</b>
     <span class="nb-full">실제 투자 판단에는 쓸 수 없습니다.
     "데이터센터 입지 선정 알고리즘" 문서의 5개 영역·16개 지표를 그대로 구현했으며, 기본값은
@@ -48,12 +51,16 @@
     비교 탭의 출처 표에서 항목별 변환 방식과 실측/배정값 구분을 확인할 수 있습니다.</span><span class="nb-short">
     실제 투자 판단에는 쓸 수 없는 추정치입니다. 자세한 근거는 비교 탭에서 확인하세요.</span></span>
   <button class="nb-close" id="nbClose" aria-label="안내 닫기">✕</button>
-</div>
+</aside>
 <button class="nb-reopen" id="nbReopen" aria-label="안내 다시 보기" style="display:none">ⓘ 학습용 모델 안내</button>
 
+<main id="main" tabindex="-1">
+<!-- 화면에 보이지 않는 알림 영역 — 순위 변화·복사 완료 등을 화면 낭독기에 전한다(announce()) -->
+<div id="srStatus" class="sr-only" role="status" aria-live="polite"></div>
+
 <!-- 지도 -->
-<div class="pane on" id="mapPane">
-  <div id="map">
+<div class="pane on" id="mapPane" role="tabpanel" aria-labelledby="tab-map">
+  <div id="map" role="region" aria-label="데이터센터 지도. 방향키로 이동, 더하기·빼기로 확대·축소, Enter로 화면 가운데 지점 평가">
     <div class="ov legend">
       <div class="title" id="legendTitle">데이터센터 적합도</div>
       <div id="legendBody"></div>
@@ -77,13 +84,14 @@
       색상 필터와 마커, 지점 평가도 그대로 쓸 수 있습니다.</span>
     </div>
   </div>
-  <div class="mpanel" id="mpanel">
-    <div class="mpanel-in" id="mpanelIn">
+  <!-- 닫혀 있는 동안은 inert: 너비 0으로 숨긴 패널 안 버튼에 초점이 가지 않게 한다 -->
+  <div class="mpanel" id="mpanel" role="dialog" aria-modal="false" aria-label="지점 평가" inert>
+    <div class="mpanel-in" id="mpanelIn" tabindex="-1">
       <div class="placeholder">
         <div class="glyph"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 3" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg></div>
         <p>마커를 누르면 해당 데이터센터의 입지 평가가 표시됩니다.<br><br>
         지도의 <b>아무 곳이나 길게 누르면</b> 그 지점에 데이터센터를 짓는 것이 적합한지 평가해 줍니다.
-        (PC에서는 마우스 오른쪽 클릭)<br><br>
+        (PC에서는 마우스 오른쪽 클릭, 키보드로는 지도를 선택한 뒤 Enter — 화면 가운데 지점을 평가합니다)<br><br>
         <span style="font-size:11.5px" id="siteCountNote">전 세계에는 약 11,000개의 데이터센터가 있습니다.
         이 지도에는 주요 사업자의 대표 캠퍼스만 표시합니다.</span></p>
       </div>
@@ -92,7 +100,7 @@
 </div>
 
 <!-- 분석 -->
-<div class="pane" id="analysisPane"><div class="scroll"><div class="inner">
+<div class="pane" id="analysisPane" role="tabpanel" aria-labelledby="tab-analysis"><div class="scroll"><div class="inner">
   <div class="tab-intro">
     이 탭에서는 <b>목적(사용 목적)</b>에 맞춰 5개 영역(전력·냉각·네트워크·안정성·경제)의 가중치를 정하고, 그 가중치로 계산한
     <b>국가 순위·상세 점수</b>를 봅니다. 아래로 내리면 순서대로: 데이터 출처 → 목적/가중치 →
@@ -189,7 +197,7 @@
 </div></div></div>
 
 <!-- 비교 -->
-<div class="pane" id="comparePane"><div class="scroll"><div class="inner">
+<div class="pane" id="comparePane" role="tabpanel" aria-labelledby="tab-compare"><div class="scroll"><div class="inner">
   <section>
     <div class="sec-head"><h2>국가 비교</h2>
       <div class="note">현재 가중치 기준으로 총점이 계산됩니다</div></div>
@@ -216,6 +224,7 @@
     IEA, 재해 위험도는 WorldRiskIndex 원자료로 교체해야 합니다.
   </div>
 </div></div></div>
+</main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
         integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO"

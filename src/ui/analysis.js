@@ -122,7 +122,8 @@ function updateRankList(){
     if(setIfChanged(el,'p',i)) el._pos.textContent=String(i+1).padStart(2,'0');
     if(setIfChanged(el,'s',pct)){ el._sc.textContent=pct; el._bar.style.width=pct+'%'; }
     if(setIfChanged(el,'c',col)){ el._bar.style.background=col; el._sc.style.color=col; }
-    el.classList.toggle('sel',c.n===selected);
+    // 선택 상태를 테두리 색으로만 보여 주면 화면 낭독기는 알 수 없다
+    if(setIfChanged(el,'sel',c.n===selected)){ el.classList.toggle('sel',c.n===selected); el.setAttribute('aria-pressed', String(c.n===selected)); }
     el.classList.toggle('medal-1',i===0);
     el.classList.toggle('medal-2',i===1);
     el.classList.toggle('medal-3',i===2);
@@ -156,7 +157,9 @@ function radar(items,size=240,axes=DOMAINS){
   axes.forEach((a,i)=>{const[x,y]=pt(i,R+16);
     const an=Math.abs(x-cx)<6?'middle':(x>cx?'start':'end');
     g+=`<text x="${x}" y="${y+4}" style="fill:var(--muted)" font-size="11" text-anchor="${an}">${a.label}</text>`;});
-  return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size}px">${g}</svg>`;
+  // 그림만으로는 화면 낭독기가 읽을 게 없으므로, 축별 점수를 문장으로 붙인다
+  const desc=items.map(c=>`${c.n}: `+axes.map(a=>`${a.label} ${Math.round(c[a.key||a.id])}점`).join(', ')).join(' / ');
+  return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size}px" role="img" aria-label="${esc('영역별 점수 레이더 차트 — '+desc)}">${g}</svg>`;
 }
 let dScore=null,dStars=null,dVerdict=null;
 function buildDetail(){
@@ -352,16 +355,18 @@ function renderRankTrend(){
     const startX=(xs[0]-8)/W*100, startY=y(pts[0].rank)/H*100;
     const endX=(xs[xs.length-1]+8)/W*100, endY=y(pts[pts.length-1].rank)/H*100;
     labelsHtml+=`<span class="trend-lbl" style="left:${startX}%;top:${startY}%;color:${col};
-      transform:translate(-100%,-50%)">${pts[0].rank}위</span>`;
+      transform:translate(-100%,-50%)" aria-hidden="true">${pts[0].rank}위</span>`;
     labelsHtml+=`<span class="trend-lbl" style="left:${endX}%;top:${endY}%;color:${col};
-      transform:translate(0,-50%)">${esc(n)} ${pts[pts.length-1].rank}위</span>`;
+      transform:translate(0,-50%)" aria-hidden="true">${esc(n)} ${pts[pts.length-1].rank}위</span>`;
   });
   const changes=names.map(n=>{
     const p=rows[n]; if(!p) return '';
     const d=p[0].rank-p[p.length-1].rank;
     return d===0 ? `${n} 변동 없음` : `${n} ${d>0?`${d}계단 상승`:`${-d}계단 하락`}`;
   }).filter(Boolean).join(' · ');
-  box.innerHTML=`<div class="trend-chart"><svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">${g}</svg>${labelsHtml}</div>
+  // 선 위의 순위 글자는 그림의 일부로 숨기고, 같은 내용을 차트 이름 한 문장으로 읽어 준다
+  const trendDesc=names.map(n=>{ const p=rows[n]; return p ? `${n} 현재 ${p[0].rank}위, 2100년 ${p[p.length-1].rank}위` : ''; }).filter(Boolean).join(' / ');
+  box.innerHTML=`<div class="trend-chart"><svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block" role="img" aria-label="${esc('기후 시나리오별 순위 추세 — '+trendDesc)}">${g}</svg>${labelsHtml}</div>
     <div class="trend-note">2100년까지 ${changes}. 위로 갈수록 높은 순위입니다.
       IPCC SSP2-4.5 경로에 위도별 온난화 증폭을 적용한 결과입니다.</div>`;
 }
@@ -634,4 +639,21 @@ function refresh(scope='weights'){
 
   // 3) 원본 데이터가 바뀐 경우에만 필요한 것들
   if(dataChanged){ renderDataPanel(); renderSources(); }
+
+  announceRefresh(scope);
+}
+/* 순위·점수가 바뀐 결과를 화면 낭독기에 한 문장으로 알린다(조작이 끝났을 때만 — 드래그 중엔 위에서 return).
+   실시간 기온(10분마다)은 1위가 바뀐 경우에만 알려 불필요하게 말을 끊지 않는다. */
+let _lastTopAnnounced=null;
+function announceRefresh(scope){
+  const list=ranked(); if(!list.length) return;
+  const top=list[0], i=list.findIndex(c=>c.n===selected), cur=list[i];
+  const topChanged=top.n!==_lastTopAnnounced; _lastTopAnnounced=top.n;
+  if(scope==='live' && !topChanged) return;
+  if(scope==='selection'){
+    if(cur) announce(`${cur.n} 선택 — ${i+1}위, ${cur.score.toFixed(1)}점. 아래에 상세 분석이 표시됩니다.`);
+    return;
+  }
+  announce(`순위를 다시 계산했습니다. 1위 ${top.n} ${top.score.toFixed(1)}점`
+    + (cur && cur!==top ? `, ${cur.n} ${i+1}위 ${cur.score.toFixed(1)}점.` : '.'));
 }

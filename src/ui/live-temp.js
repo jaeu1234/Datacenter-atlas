@@ -33,6 +33,7 @@ async function fetchLive(){
     if(liveOn) applyTemp();
   }catch(e){
     liveState={s:'err',at:liveState.at,msg:'실시간 데이터를 불러오지 못했습니다.'};
+    announce('실시간 기온을 불러오지 못했습니다. 기준 데이터로 계속 계산합니다.');
   }finally{
     liveFetching=false;
   }

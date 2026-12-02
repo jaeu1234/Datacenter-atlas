@@ -140,7 +140,33 @@ async function routes(page, base){
     for(const t of ['map','analysis','compare']){ await page.click(`.tab[data-t="${t}"]`); legBad.push(...await legibility()); }
     check('글자 대비 4.5:1·크기 11px 이상', legBad.length===0, [...new Set(legBad)].slice(0,6).join(' / '));
 
-    // 9) 모바일 폭에서 탭 전환
+    // 9) 키보드만으로 지도 마커 열기: Enter → 패널이 열리고 초점이 패널로, Esc → 닫히고 초점이 마커로
+    //    (Leaflet 마커는 팝업이 없으면 Enter 를 무시해, 예전엔 키보드로 데이터센터를 열 수 없었다)
+    await page.click('.tab[data-t="map"]');
+    await page.evaluate(()=>{ closePanel(); document.querySelector('.leaflet-marker-icon[role=button]').focus(); });
+    await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+    const kbOpen=await page.evaluate(()=>({open:mpanel.classList.contains('open'), focusIn:mpanel.contains(document.activeElement)}));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+    const kbClose=await page.evaluate(()=>({open:mpanel.classList.contains('open'), onMarker:document.activeElement.classList.contains('leaflet-marker-icon'), inert:mpanel.inert}));
+    check('키보드: 마커 Enter 로 열고 Esc 로 닫으면 초점 복귀',
+      kbOpen.open && kbOpen.focusIn && !kbClose.open && kbClose.onMarker && kbClose.inert, JSON.stringify({kbOpen,kbClose}));
+
+    // 10) axe-core 자동 접근성 검사(WCAG 2.2 A·AA): 세 탭 모두 위반 0건
+    let axeSrc=null; try{ axeSrc=fs.readFileSync(require.resolve('axe-core/axe.min.js'),'utf8'); }catch(e){}
+    if(!axeSrc) check('axe 접근성 검사 위반 0건', false, "axe-core 가 없습니다 — 'npm ci' 를 먼저 실행하세요");
+    else{
+      await page.addScriptTag({content:axeSrc});
+      const axeBad=[];
+      for(const t of ['map','analysis','compare']){
+        await page.click(`.tab[data-t="${t}"]`);
+        const v=await page.evaluate(async()=>(await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}))
+          .violations.map(x=>`${x.id}(${x.nodes.length})`));
+        axeBad.push(...v.map(x=>t+':'+x));
+      }
+      check('axe 접근성 검사 위반 0건', axeBad.length===0, axeBad.join(', '));
+    }
+
+    // 11) 모바일 폭에서 탭 전환
     await page.setViewportSize({width:390,height:844});
     for(const t of ['map','analysis','compare']) await page.click(`.tab[data-t="${t}"]`);
     check('모바일 탭 전환', true);

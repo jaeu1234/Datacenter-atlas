@@ -76,8 +76,8 @@ function buildSimulator(){
       </label>
       <div class="cool-row">냉각 방식
         ${Object.entries(COOLING).map(([k,v])=>
-          `<button class="cool-btn ${k===coolingMode?'on':''}" data-c="${k}"
-            title="${v.why}">${v.name}</button>`).join('')}
+          `<button type="button" class="cool-btn ${k===coolingMode?'on':''}" data-c="${k}"
+            aria-pressed="${k===coolingMode}" title="${v.why}">${v.name}</button>`).join('')}
       </div>
       <div class="sim-hint" id="coolHint">${COOLING[coolingMode].why}</div>
     </div>
@@ -98,7 +98,7 @@ function buildSimulator(){
     gpuShare=+e.target.value; $('gpuLabel').textContent=gpuShare+'%'; updateSimulator(); });
   box.querySelectorAll('.cool-btn').forEach(b=>b.onclick=()=>{
     coolingMode=b.dataset.c;
-    box.querySelectorAll('.cool-btn').forEach(x=>x.classList.toggle('on',x===b));
+    box.querySelectorAll('.cool-btn').forEach(x=>{ x.classList.toggle('on',x===b); x.setAttribute('aria-pressed', String(x===b)); });
     $('coolHint').textContent=COOLING[coolingMode].why;
     updateSimulator();
   });
