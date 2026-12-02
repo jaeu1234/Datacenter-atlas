@@ -4,10 +4,9 @@
    구문만 맞고 실행이 안 되는 상태를 잡기 위한 장치다. */
 const fs=require('fs'), path=require('path');
 const ROOT=path.join(__dirname,'..');
-const ORDER=['src/00-helpers.js','src/data/countries-and-sites.js','src/core/state-and-scoring.js',
-  'src/ui/tabs.js','src/ui/map.js','src/ui/modules.js','src/ui/analysis.js',
-  'src/tests/selftest.js','src/boot.js'];
-const script=ORDER.map(f=>fs.readFileSync(path.join(ROOT,f),'utf8')).join('');
+// 파일 순서는 build.js 에만 적는다 — 테스트가 실제 빌드와 똑같은 코드를 검사하도록.
+const {concatScript}=require(path.join(ROOT,'build.js'));
+const script=concatScript();
 
 const noop=()=>{};
 const el=()=>({ style:{setProperty:noop}, dataset:{}, classList:{add:noop,remove:noop,toggle:noop,contains:()=>false},
@@ -78,6 +77,34 @@ if(dataErrs.length){
   process.exit(1);
 }
 console.log(`✔ 데이터 검증 통과 (SITES ${api.SITES.length} · RANKED_SET ${api.RANKED_SET.length})\n`);
+
+/* ---- 실측값 보존 ----
+   나라 항목에 직접 적은 지표 값이 추정 단계에 덮어쓰이지 않는지 확인한다. 탐구 보고서용으로
+   실측값을 채워 넣는 것이 이 데이터 구조의 목적이라, 덮어쓰기는 조용하지만 치명적인 회귀다. */
+function checkGivenValues(){
+  const anchor="{n:'노르웨이',rank:1,";
+  if(!script.includes(anchor)) return ['노르웨이 항목을 찾지 못해 검사할 수 없음'];
+  const injected=script.replace(anchor, anchor+"humidity:78,quakes:4,freecool:55,dcDensity:9,");
+  const t=new Function(injected+'\nreturn {RANKED_SET, DATA, dataStatus};')();
+  const no=t.RANKED_SET.find(c=>c.n==='노르웨이');
+  const errs=[];
+  [['humidity',78],['quakes',4],['freecool',55],['dcDensity',9]].forEach(([k,v])=>{
+    if(no[k]!==v) errs.push(`${k}: 입력 ${v} → ${no[k]} 로 바뀜`);
+  });
+  // 실측 외기냉각 값은 기온을 다시 설정해도(실시간 기온 등) 유지돼야 한다
+  t.DATA.filter(c=>c.n==='노르웨이').forEach(c=>{ if(c.freecool!==55) errs.push(`내륙 기준점 freecool ${c.freecool}`); });
+  if(t.dataStatus.humidity.status!=='real') errs.push('데이터 연동 표에 humidity 가 실측으로 표시되지 않음');
+  // 입력하지 않은 지표는 여전히 추정값으로 채워져야 한다
+  if(typeof no.wgi!=='number') errs.push('입력하지 않은 wgi 가 채워지지 않음');
+  return errs;
+}
+const givenErrs=checkGivenValues();
+if(givenErrs.length){
+  console.error('✘ 실측값 보존 검사 실패');
+  givenErrs.forEach(e=>console.error('  - '+e));
+  process.exit(1);
+}
+console.log('✔ 직접 입력한 실측값이 추정값에 덮어쓰이지 않음\n');
 
 const r = api.selfTest();
 console.log(`\n국가 ${api.RANKED_SET.length} · 데이터센터 ${api.SITES.length} · 지도 마커 ${api.GROUPS.length}`);

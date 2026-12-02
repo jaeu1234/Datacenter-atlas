@@ -1,3 +1,23 @@
+/* ============ 2-A. 점수 공식 ============ */
+// 지표점수 = (값 − 0점 기준) ÷ (100점 기준 − 0점 기준) × 100, 0~100으로 자르고 정수로 반올림한다.
+// hi<lo 인 지표(전기요금·정전시간·기온·물스트레스·해저케이블 거리·지진·건설비)는
+// 값이 작을수록 좋다는 뜻이고, 식 자체는 그대로 적용된다(분모·분자 부호가 같이 뒤집힌다).
+function indScore(raw, hi, lo){
+  if(typeof raw!=='number' || isNaN(raw)) return 0;
+  return Math.round(Math.max(0, Math.min(100, (raw-lo)/(hi-lo)*100)));
+}
+// 습도만 "40~60%가 가장 좋고 양쪽으로 멀어질수록 나빠지는" 특수 규칙을 쓴다.
+function humidityScore(h){
+  if(typeof h!=='number' || isNaN(h)) return 0;
+  if(h>=40 && h<=60) return 100;
+  return h<40 ? indScore(h,40,20) : indScore(h,60,80);
+}
+function factorScore(c,f){ return f.special==='humidity' ? humidityScore(c[f.key]) : indScore(c[f.key], f.hi, f.lo); }
+// 영역 점수 = Σ(지표점수 × 영역 내 비중). 최종 점수 = Σ(영역 점수 × 영역 가중치) ÷ 가중치 합.
+function domainScore(c, domainId){
+  return FBY_DOMAIN[domainId].reduce((a,f)=>a+factorScore(c,f)*f.share, 0);
+}
+
 /* ============ 2. 애플리케이션 상태 ============
    화면 전체가 공유하는 가변 상태를 한곳에 모아 둔다.
    여기 있는 값이 바뀌면 순위 캐시(invalidateRank)를 반드시 무효화할 것. */

@@ -190,10 +190,11 @@ function buildGrid(){
     const cellTC = ref.tc + (estTemp(cLat) - estTemp(ref.lat));   // 지점 평가와 동일한 규칙
     // 기준 국가의 원자료를 그대로 물려받고, 기온만 이 칸의 위도로 다시 보정한다.
     // 허브에서 먼 칸은 지점 평가와 같은 규칙으로 통신·전력·토지 원자료를 깎는다.
-    const m={...ref, lat:cLat, tc:cellTC, tempC:cellTC, freecool:tempScore(cellTC),
+    const m={...ref, lat:cLat, tc:cellTC,
       netSpeed:Math.round(ref.netSpeed*(1-rem*0.55)),
       outage:Math.round(ref.outage*(1+rem*0.9)),
       landPrice:Math.round(Math.max(50, ref.landPrice*(1-rem*0.35)))};
+    setTempC(m, cellTC);
     gridCells.push({bounds:[[lat,lng],[lat+LA,lng+LO]],m});
   }
   return gridCells;
@@ -332,9 +333,6 @@ function whyHere(x){
 /* ---- 지점 평가 ---- */
 const mpanel=document.getElementById('mpanel'), mpanelIn=document.getElementById('mpanelIn');
 let probeMarker=null;
-// 함수 선언으로 두어야 마커 생성 등 앞쪽 코드에서도 안전하게 쓸 수 있다
-function estTemp(lat){ return 30 - Math.abs(lat)*0.62; }
-function tempScore(t){ return Math.round(Math.max(5,Math.min(100,100-(t+5)*(92/35)))); }
 
 function closePanel(){
   if(activeId!==null){ document.getElementById(`mk-${activeId}`)?.classList.remove('selected'); activeId=null; }
@@ -362,7 +360,7 @@ function siteEval(s){
   }
   const ref=s._ref, est=s._est;
   // 기온만 지점의 정확한 위도로 다시 추정하고, 나머지 15개 지표는 기준 국가 원자료를 그대로 쓴다
-  const raw={...ref, lat:s.lat, tempC:est, freecool:tempScore(est)};
+  const raw={...ref, lat:s.lat}; setTempC(raw, est);
   const adj=adjustedRaw(raw);
   const m={}; FACTORS.forEach(f=>m[f.key]=factorScore(adj,f));
   const tw=totalWeight()||1;
@@ -503,7 +501,7 @@ async function evalPoint(lat,lng){
   const rem=Math.max(0,Math.min(1,(dist-400)/1600));
   // 기온만 이 지점으로 다시 추정하고, 허브에서 먼 만큼 통신·전력·토지 원자료를 깎는다
   // (실제 운영 중인 지점과 달리, 임의 지점은 아직 인프라가 없다고 가정한다)
-  const raw={...ref, lat, tempC:est, freecool:tempScore(est)};
+  const raw={...ref, lat}; setTempC(raw, est);
   raw.netSpeed  = Math.round(raw.netSpeed*(1-rem*0.55));
   raw.outage    = Math.round(raw.outage*(1+rem*0.9));
   raw.landPrice = Math.round(Math.max(50, raw.landPrice*(1-rem*0.35)));

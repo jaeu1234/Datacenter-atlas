@@ -140,7 +140,7 @@ IPCC 중간 경로(SSP2-4.5)를 참고해 2035년 +1.1℃, 2050년 +2.2℃를 �
 
 ## 기술 구성
 
-- 단일 HTML 파일 (약 184KB, gzip 전송 시 약 57KB), 빌드 도구 불필요
+- 단일 HTML 파일 (약 192KB, gzip 전송 시 약 59KB), 빌드 도구 불필요
 - 외부 의존성: Leaflet 1.9.4 (CDN)
 - 실시간 기상 데이터: Open-Meteo API (API 키 불필요)
 - 레이더 차트·기울기 그래프는 SVG로 직접 구현
@@ -157,25 +157,61 @@ MIT License — 자세한 내용은 [LICENSE](LICENSE) 참고
 결과물이 파일 하나라 서버 없이 `file://` 로도 열립니다.
 
 ```bash
-node build.js      # src/ → index.html + dist/datacenter-atlas.html
-node tests/run.js  # 브라우저 없이 전체 실행 + 자체 점검 19항목
+node build.js      # src/ → index.html
+node tests/run.js  # 브라우저 없이 전체 실행 + 실측값 보존 검사 + 자체 점검 19항목
+node tests/e2e.js  # 실제 브라우저로 화면 점검 19항목 (Playwright 필요)
 ```
+
+`tests/e2e.js` 는 Playwright 가 필요합니다(`npm install --no-save playwright` 후
+`npx playwright install chromium`). Leaflet CDN 에 접근할 수 없는 환경이라면
+`LEAFLET_DIR=<leaflet 패키지의 dist 폴더>` 를 주면 그 파일로 대신 엽니다.
+CI(GitHub Actions)는 두 테스트를 모두 돌리고, `index.html` 이 `src/` 최신 상태와 같은지도 확인합니다.
 
 ```
 src/
-  00-helpers.js                  공용 헬퍼, 오류 핸들러
-  data/countries-and-sites.js    국가·데이터센터 원자료      (44KB)
-  core/state-and-scoring.js      상태·점수 계산·시나리오     (5.3KB)
-  ui/tabs.js  map.js  modules.js  analysis.js
-  tests/selftest.js              브라우저에서 도는 자체 점검
-  boot.js                        초기화·배선
+  00-helpers.js            공용 헬퍼, 오류 핸들러
+  core/geo.js              거리·기온 환산·최근접 탐색 (데이터보다 먼저 읽히는 순수 계산)
+  data/model.js            5개 영역·16개 지표 정의, 100점/0점 기준, 가중치 시나리오
+  data/countries.js        국가 원자료 + 비어 있는 지표의 추정 규칙
+  data/sites.js            데이터센터 212곳 좌표
+  core/state-and-scoring.js 점수 공식·앱 상태·기후 시나리오
+  ui/tabs.js  map.js  analysis.js
+  ui/live-temp.js          실시간 기온
+  ui/explain.js            출처·항목 해설·AI 서술
+  ui/simulator.js          운영 시뮬레이터
+  ui/breakdown.js          총점 계산 과정
+  ui/data-sync.js          실측 기온 연동·데이터 상태 표
+  tests/selftest.js        브라우저에서 도는 자체 점검
+  boot.js                  초기화·배선
 ```
+
+파일 순서는 `build.js` 의 `ORDER` 한 곳에만 적습니다(테스트도 이 배열을 그대로 씁니다).
+모든 파일이 전역을 공유하므로 이 순서가 곧 의존 관계입니다.
 
 앱 주소 끝에 `?selftest` 를 붙이면 브라우저 콘솔에서도 점검이 실행됩니다.
 
+### 실측값 넣기
+
+`src/data/countries.js` 의 나라 항목에 16개 지표 이름으로 값을 직접 적으면, 그 값이
+추정값 대신 그대로 쓰이고 분석 탭 "데이터 연동 상태" 표에 **실측 입력**으로 표시됩니다.
+적지 않은 지표만 추정 규칙으로 채워집니다. 기온은 `tc`(°C)에 적습니다.
+
+```js
+{n:'노르웨이', ..., tc:6, humidity:78, quakes:4, wgi:1.4, cableDist:120, ...},
+```
+
+| 지표 키 | 뜻 | 단위 |
+|---|---|---|
+| `elecPrice` · `outage` · `renewPct` | 전기요금 · 연간 정전 시간 · 재생에너지 비율 | ¢/kWh · 분 · % |
+| `tc` · `freecool` · `humidity` · `waterWRI` | 연평균 기온 · 외기냉각 가능 비율 · 상대습도 · 물 스트레스 | °C · % · % · 0~5 |
+| `cableDist` · `netSpeed` · `dcDensity` | 해저케이블 상륙 거리 · 인터넷 속도 · 반경 100km 데이터센터 수 | km · Mbps · 개 |
+| `wri` · `quakes` · `wgi` | World Risk Index · 규모 5+ 지진(30년) · 정치 안정성 | 점 · 회 · −2.5~2.5 |
+| `landPrice` · `buildCost` · `taxBreak` | 산업용지 가격 · 건설비 · 세금 감면 | $/㎡ · $/W · 있음 100 / 없음 0 |
+
 ### 작업 원칙
 
-1. 수정 후 반드시 `node tests/run.js` — 구문은 맞는데 실행이 안 되는 상태를 잡아 줍니다.
+1. 수정 후 반드시 `node build.js && node tests/run.js` — 구문은 맞는데 실행이 안 되는 상태를 잡아 줍니다.
 2. 여러 곳에서 쓰는 함수는 `const f = () => {}` 대신 `function f() {}` (선언 순서 문제 방지).
 3. 상태를 바꾼 뒤 렌더 함수를 직접 부르지 말고 `refresh(scope)` 를 사용.
-4. 코드 블록을 정규식으로 지우지 말 것 — 앞뒤 문자열을 명시해 교체.
+4. 기온을 바꿀 때는 `setTempC(c, t)` 를 사용 — 외기냉각 비율이 함께 갱신됩니다.
+5. 코드 블록을 정규식으로 지우지 말 것 — 앞뒤 문자열을 명시해 교체.

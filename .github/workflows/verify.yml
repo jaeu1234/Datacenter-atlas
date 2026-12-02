@@ -19,13 +19,34 @@ jobs:
       - name: 순수 로직 테스트 (tests/run.js)
         run: node tests/run.js
 
-      - name: 빌드 (src/ -> index.html, dist/)
+      - name: 빌드 (src/ -> index.html)
         run: node build.js
 
       - name: 빌드 결과가 커밋된 파일과 일치하는지 확인
         run: |
-          if ! git diff --quiet -- index.html dist/datacenter-atlas.html; then
-            echo "::error::index.html / dist/datacenter-atlas.html 가 src/ 최신 상태와 다릅니다. 커밋 전에 'node build.js' 를 실행하세요."
-            git diff --stat -- index.html dist/datacenter-atlas.html
+          if ! git diff --quiet -- index.html; then
+            echo "::error::index.html 이 src/ 최신 상태와 다릅니다. 커밋 전에 'node build.js' 를 실행하세요."
+            git diff --stat -- index.html
             exit 1
           fi
+
+  # 실제 브라우저로 검색·필터·탭·지도 클릭 같은 화면 동작을 검사한다.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Playwright 설치
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: 빌드
+        run: node build.js
+
+      - name: 화면 점검 (tests/e2e.js)
+        run: node tests/e2e.js

@@ -771,6 +771,66 @@ window.addEventListener('unhandledrejection', e=>{
   console.error('[Atlas] 처리되지 않은 Promise 오류:', e.reason);
 });
 
+function estTemp(lat){ return 30 - Math.abs(lat)*0.62; }
+function tempScore(t){ return Math.round(Math.max(5,Math.min(100,100-(t+5)*(92/35)))); }
+function setTempC(c, t){
+  c.tempC = t;
+  if(!(c._given && c._given.includes('freecool'))) c.freecool = tempScore(t);
+}
+
+function hav(a,b){
+  const R=6371, r=x=>x*Math.PI/180;
+  const dLat=r(b.lat-a.lat), dLng=r(b.lng-a.lng);
+  const t=Math.sin(dLat/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(t));
+}
+function prepGeo(pts){
+  pts.forEach(p=>{
+    p._rlat = p.lat*Math.PI/180;
+    p._rlng = p.lng*Math.PI/180;
+    p._clat = Math.cos(p._rlat);
+  });
+  return pts;
+}
+let _seaPts=null;
+function seaPoints(){
+  if(!_seaPts) _seaPts=prepGeo(SEA.map(([lat,lng])=>({lat,lng})));
+  return _seaPts;
+}
+let _geoReady=false;
+function ensureGeo(){ if(!_geoReady){ prepGeo(DATA); _geoReady=true; } }
+
+function pickNearest(pts, lat, lng){
+  const rlat=lat*Math.PI/180, rlng=lng*Math.PI/180, clat=Math.cos(rlat);
+  let best=null, bestD2=Infinity;
+  for(let i=0;i<pts.length;i++){
+    const c=pts[i];
+    let dl=rlng-c._rlng;
+    if(dl>Math.PI) dl-=2*Math.PI; else if(dl<-Math.PI) dl+=2*Math.PI;
+    const x=dl*(clat+c._clat)*0.5, y=rlat-c._rlat;
+    const d2=x*x+y*y;
+    if(d2<bestD2){ bestD2=d2; best=c; }
+  }
+  return best;
+}
+function nearestSea(lat,lng){
+  const p=pickNearest(seaPoints(), lat, lng);
+  return p ? hav({lat,lng},p) : Infinity;
+}
+function nearest(lat,lng,exact){
+  ensureGeo();
+  if(exact){
+    let best=null, bestD=Infinity;
+    for(const c of DATA){
+      const d=hav({lat,lng},c);
+      if(d<bestD){ bestD=d; best=c; }
+    }
+    return {ref:best, dist:bestD};
+  }
+  const p=pickNearest(DATA, lat, lng);
+  return {ref:p, dist:p?hav({lat,lng},p):Infinity};
+}
+
 const DOMAINS = [
   {id:'power',   label:'전력',     w:30, up:'높이면 <b>전기요금이 싸고 정전이 드문 나라</b>가 유리해집니다.'},
   {id:'cool',    label:'냉각',     w:25, up:'높이면 <b>서늘하고 외기 냉방이 가능한 나라</b>가 유리해집니다.'},
@@ -803,19 +863,16 @@ const FKEYS = FACTORS.map(f=>f.key);
 const FLABEL = Object.fromEntries(FACTORS.map(f=>[f.key,f.label]));
 const FBY_DOMAIN = Object.fromEntries(DKEYS.map(d=>[d, FACTORS.filter(f=>f.domain===d)]));
 
-function indScore(raw, hi, lo){
-  if(typeof raw!=='number' || isNaN(raw)) return 0;
-  return Math.round(Math.max(0, Math.min(100, (raw-lo)/(hi-lo)*100)));
-}
-function humidityScore(h){
-  if(typeof h!=='number' || isNaN(h)) return 0;
-  if(h>=40 && h<=60) return 100;
-  return h<40 ? indScore(h,40,20) : indScore(h,60,80);
-}
-function factorScore(c,f){ return f.special==='humidity' ? humidityScore(c[f.key]) : indScore(c[f.key], f.hi, f.lo); }
-function domainScore(c, domainId){
-  return FBY_DOMAIN[domainId].reduce((a,f)=>a+factorScore(c,f)*f.share, 0);
-}
+const PURPOSES = [
+  {id:'balanced',name:'기본',w:{power:30,cool:25,network:20,stability:15,economy:10},
+   why:'전력 30%·냉각 25%·네트워크 20%·안정성 15%·경제 10%, 문서가 제시한 기본 가중치입니다.'},
+  {id:'power',name:'전력 중시',w:{power:50,cool:20,network:10,stability:10,economy:10},
+   why:'AI 학습·GPU 클러스터처럼 전력 소비와 발열이 큰 용도에서는 전기요금·정전시간·재생에너지 비중을 가장 크게 둡니다.'},
+  {id:'network',name:'네트워크 중시',w:{power:20,cool:15,network:40,stability:15,economy:10},
+   why:'지연시간이 서비스 품질인 경우, 해저케이블 거리·인터넷 속도·주변 데이터센터 밀집도를 가장 크게 둡니다.'},
+  {id:'equal',name:'모두 동일',w:{power:20,cool:20,network:20,stability:20,economy:20},
+   why:'다섯 영역에 같은 가중치를 두어, 특정 목적에 치우치지 않은 기준선으로 비교합니다.'},
+];
 
 const DATA = [
   {n:'아이슬란드',rank:1,region:'북유럽',dc:0,lat:64.9,lng:-18.5,temp:99,power:95,renew:100,grid:88,net:78,risk:62,land:88,water:98,tc:5,ci:28,iso:'IS'},
@@ -913,7 +970,7 @@ const DATA = [
   {n:'쿠바',rank:0,lat:21.5,lng:-79.5,temp:34,power:58,renew:12,grid:38,net:38,risk:38,land:84,water:74,tc:25,ci:640},
   {n:'과테말라',rank:0,lat:15.8,lng:-90.2,temp:38,power:62,renew:60,grid:50,net:52,risk:36,land:82,water:82,tc:23,ci:300},
 ];
-DATA.forEach(c=>{ if(typeof c.tc==='number') c.temp = tempScore(c.tc); });
+DATA.forEach(c=>{ c._given = FKEYS.filter(k=>k!=='tempC' && typeof c[k]==='number'); });
 
 const INTERIOR = [
   ['러시아',60,60],['러시아',56,80],['러시아',64,105],['러시아',67,145],['러시아',52,105],
@@ -941,7 +998,7 @@ INTERIOR.forEach(([parent,lat,lng])=>{
   const src=DATA.find(d=>d.n===parent);
   if(!src) return;
   const tc = src.tc + (estTemp(lat) - estTemp(src.lat));   // 위도 차이만큼 기온 보정
-  DATA.push({...src, lat, lng, tc, temp:tempScore(tc), rank:0, _parent:parent});
+  DATA.push({...src, lat, lng, tc, rank:0, _parent:parent});
 });
 
 const SEA = [
@@ -956,60 +1013,48 @@ const SEA = [
   [-20,75],[-35,80],[0,70],[-45,60],[-10,60],[5,90],                                  // 인도양
 ];
 
-function hav(a,b){
-  const R=6371, r=x=>x*Math.PI/180;
-  const dLat=r(b.lat-a.lat), dLng=r(b.lng-a.lng);
-  const t=Math.sin(dLat/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2;
-  return 2*R*Math.asin(Math.sqrt(t));
-}
-function prepGeo(pts){
-  pts.forEach(p=>{
-    p._rlat = p.lat*Math.PI/180;
-    p._rlng = p.lng*Math.PI/180;
-    p._clat = Math.cos(p._rlat);
-  });
-  return pts;
-}
-let _seaPts=null;
-function seaPoints(){
-  if(!_seaPts) _seaPts=prepGeo(SEA.map(([lat,lng])=>({lat,lng})));
-  return _seaPts;
-}
-let _geoReady=false;
-function ensureGeo(){ if(!_geoReady){ prepGeo(DATA); _geoReady=true; } }
-
-function pickNearest(pts, lat, lng){
-  const rlat=lat*Math.PI/180, rlng=lng*Math.PI/180, clat=Math.cos(rlat);
-  let best=null, bestD2=Infinity;
-  for(let i=0;i<pts.length;i++){
-    const c=pts[i];
-    let dl=rlng-c._rlng;
-    if(dl>Math.PI) dl-=2*Math.PI; else if(dl<-Math.PI) dl+=2*Math.PI;
-    const x=dl*(clat+c._clat)*0.5, y=rlat-c._rlat;
-    const d2=x*x+y*y;
-    if(d2<bestD2){ bestD2=d2; best=c; }
-  }
-  return best;
-}
-function nearestSea(lat,lng){
-  const p=pickNearest(seaPoints(), lat, lng);
-  return p ? hav({lat,lng},p) : Infinity;
-}
-function nearest(lat,lng,exact){
-  ensureGeo();
-  if(exact){
-    let best=null, bestD=Infinity;
-    for(const c of DATA){
-      const d=hav({lat,lng},c);
-      if(d<bestD){ bestD=d; best=c; }
-    }
-    return {ref:best, dist:bestD};
-  }
-  const p=pickNearest(DATA, lat, lng);
-  return {ref:p, dist:p?hav({lat,lng},p):Infinity};
-}
-
 const RANKED_SET = DATA.filter(c=>c.rank);
+
+const LANDLOCKED = new Set(['스위스','오스트리아','헝가리','체코','룩셈부르크','벨라루스',
+  '몽골','카자흐스탄','우즈베키스탄','차드','니제르','말리','파라과이','볼리비아']);
+const HIGH_SEISMIC = new Set(['일본','대만','인도네시아','필리핀','칠레','뉴질랜드','튀르키예',
+  '멕시코','파푸아뉴기니','과테말라']);
+const MED_SEISMIC = new Set(['미국','중국','그리스','이탈리아','이란','파키스탄','콜롬비아',
+  '페루','아르헨티나','인도']);
+const WGI_HIGH = new Set(['아이슬란드','노르웨이','핀란드','스웨덴','덴마크','스위스','뉴질랜드',
+  '싱가포르','캐나다','아일랜드','네덜란드','룩셈부르크','독일','오스트리아','호주','일본',
+  '대한민국','영국']);
+const WGI_LOW = new Set(['수단','차드','니제르','말리','이라크','리비아','베네수엘라','미얀마',
+  '파키스탄','나이지리아','러시아','벨라루스','이란','에티오피아']);
+const LEGACY_KEYS = ['temp','power','renew','grid','water','net','risk','land'];
+
+DATA.forEach(c=>{
+  const est=(k,fn)=>{ if(!c._given.includes(k)) c[k]=fn(); };
+
+  est('elecPrice', ()=>+(15 - (c.power/100)*10).toFixed(2));    // 100점→5¢, 0점→15¢
+  est('outage',    ()=>Math.round(300 - (c.grid/100)*290));     // 100점→10분, 0점→300분
+  est('renewPct',  ()=>c.renew);                                // 이미 %다
+
+  setTempC(c, c.tc);
+  est('waterWRI', ()=>+((100-c.water)/100*5).toFixed(2));
+  est('humidity', ()=>Math.round(Math.max(15, Math.min(90,
+    55 + Math.max(0,c.tc-22)*1.1 - Math.max(0,35-c.water)*0.9 + Math.max(0,c.water-70)*0.3))));
+
+  est('netSpeed', ()=>Math.round(30 + (c.net/100)*170));        // 100점→200Mbps, 0점→30Mbps
+  est('cableDist', ()=>LANDLOCKED.has(c.n)
+    ? Math.round(600 - Math.min(300, c.net*2))
+    : Math.round(Math.max(20, 400 - c.net*3.8)));
+
+  est('wri',    ()=>+(30 - (c.risk/100)*25).toFixed(1));        // 100점→5, 0점→30
+  est('quakes', ()=>HIGH_SEISMIC.has(c.n) ? 32 : MED_SEISMIC.has(c.n) ? 12 : 2);
+  est('wgi',    ()=>WGI_HIGH.has(c.n) ? 1.6 : WGI_LOW.has(c.n) ? -1.1 : +((c.risk-50)/50).toFixed(2));
+
+  est('landPrice', ()=>Math.round(1000 - (c.land/100)*900));    // 100점→$100/㎡, 0점→$1000/㎡
+  est('buildCost', ()=>+(14 - ((c.power+c.land)/200)*6).toFixed(2)); // 평균 100점→$8/W, 0점→$14/W
+  est('taxBreak',  ()=>c.dc ? 100 : 0);
+
+  LEGACY_KEYS.forEach(k=>{ delete c[k]; });
+});
 
 const SITES = [
   {co:'Google',pl:'Hamina',ct:'핀란드',lat:60.5693,lng:27.1975},
@@ -1226,56 +1271,23 @@ const SITES = [
   {co:'Meta',pl:'DeKalb',ct:'미국',lat:41.9295,lng:-88.7504},
 ].map((s,i)=>({...s,id:i+1}));
 
-const LANDLOCKED = new Set(['스위스','오스트리아','헝가리','체코','룩셈부르크','벨라루스',
-  '몽골','카자흐스탄','우즈베키스탄','차드','니제르','말리','파라과이','볼리비아']);
-const HIGH_SEISMIC = new Set(['일본','대만','인도네시아','필리핀','칠레','뉴질랜드','튀르키예',
-  '멕시코','파푸아뉴기니','과테말라']);
-const MED_SEISMIC = new Set(['미국','중국','그리스','이탈리아','이란','파키스탄','콜롬비아',
-  '페루','아르헨티나','인도']);
-const WGI_HIGH = new Set(['아이슬란드','노르웨이','핀란드','스웨덴','덴마크','스위스','뉴질랜드',
-  '싱가포르','캐나다','아일랜드','네덜란드','룩셈부르크','독일','오스트리아','호주','일본',
-  '대한민국','영국']);
-const WGI_LOW = new Set(['수단','차드','니제르','말리','이라크','리비아','베네수엘라','미얀마',
-  '파키스탄','나이지리아','러시아','벨라루스','이란','에티오피아']);
-
 DATA.forEach(c=>{
-  c.elecPrice = +(15 - (c.power/100)*10).toFixed(2);           // 100점→5¢, 0점→15¢
-  c.outage    = Math.round(300 - (c.grid/100)*290);            // 100점→10분, 0점→300분
-  c.renewPct  = c.renew;                                       // 이미 %다
-
-  c.tempC    = c.tc;
-  c.freecool = Math.max(0, Math.min(100, c.temp));
-  c.waterWRI = +((100-c.water)/100*5).toFixed(2);
-  c.humidity = Math.round(Math.max(15, Math.min(90,
-    55 + Math.max(0,c.tc-22)*1.1 - Math.max(0,35-c.water)*0.9 + Math.max(0,c.water-70)*0.3)));
-
-  c.netSpeed = Math.round(30 + (c.net/100)*170);               // 100점→200Mbps, 0점→30Mbps
-  c.cableDist = LANDLOCKED.has(c.n)
-    ? Math.round(600 - Math.min(300, c.net*2))
-    : Math.round(Math.max(20, 400 - c.net*3.8));
-
-  c.wri = +(30 - (c.risk/100)*25).toFixed(1);                  // 100점→5, 0점→30
-  c.quakes = HIGH_SEISMIC.has(c.n) ? 32 : MED_SEISMIC.has(c.n) ? 12 : 2;
-  c.wgi = WGI_HIGH.has(c.n) ? 1.6 : WGI_LOW.has(c.n) ? -1.1 : +((c.risk-50)/50).toFixed(2);
-
-  c.landPrice = Math.round(1000 - (c.land/100)*900);           // 100점→$100/㎡, 0점→$1000/㎡
-  c.buildCost = +(14 - ((c.power+c.land)/200)*6).toFixed(2);   // 평균 100점→$8/W, 0점→$14/W
-  c.taxBreak = c.dc ? 100 : 0;
-});
-DATA.forEach(c=>{
-  c.dcDensity = SITES.filter(s=>hav({lat:c.lat,lng:c.lng},{lat:s.lat,lng:s.lng})<=100).length;
+  if(!c._given.includes('dcDensity')) c.dcDensity = SITES.filter(s=>hav(c,s)<=100).length;
 });
 
-const PURPOSES = [
-  {id:'balanced',name:'기본',w:{power:30,cool:25,network:20,stability:15,economy:10},
-   why:'전력 30%·냉각 25%·네트워크 20%·안정성 15%·경제 10%, 문서가 제시한 기본 가중치입니다.'},
-  {id:'power',name:'전력 중시',w:{power:50,cool:20,network:10,stability:10,economy:10},
-   why:'AI 학습·GPU 클러스터처럼 전력 소비와 발열이 큰 용도에서는 전기요금·정전시간·재생에너지 비중을 가장 크게 둡니다.'},
-  {id:'network',name:'네트워크 중시',w:{power:20,cool:15,network:40,stability:15,economy:10},
-   why:'지연시간이 서비스 품질인 경우, 해저케이블 거리·인터넷 속도·주변 데이터센터 밀집도를 가장 크게 둡니다.'},
-  {id:'equal',name:'모두 동일',w:{power:20,cool:20,network:20,stability:20,economy:20},
-   why:'다섯 영역에 같은 가중치를 두어, 특정 목적에 치우치지 않은 기준선으로 비교합니다.'},
-];
+function indScore(raw, hi, lo){
+  if(typeof raw!=='number' || isNaN(raw)) return 0;
+  return Math.round(Math.max(0, Math.min(100, (raw-lo)/(hi-lo)*100)));
+}
+function humidityScore(h){
+  if(typeof h!=='number' || isNaN(h)) return 0;
+  if(h>=40 && h<=60) return 100;
+  return h<40 ? indScore(h,40,20) : indScore(h,60,80);
+}
+function factorScore(c,f){ return f.special==='humidity' ? humidityScore(c[f.key]) : indScore(c[f.key], f.hi, f.lo); }
+function domainScore(c, domainId){
+  return FBY_DOMAIN[domainId].reduce((a,f)=>a+factorScore(c,f)*f.share, 0);
+}
 
 let weights      = {...PURPOSES[0].w};  // 영역별 가중치 (%) — power/cool/network/stability/economy
 let activePurpose= 'balanced';          // 선택된 가중치 시나리오 (직접 조정 시 null)
@@ -1547,10 +1559,11 @@ function buildGrid(){
     if(nearestSea(cLat,cLng) < dist) continue;  // 바다에 더 가까우면 제외
     const rem=Math.max(0,Math.min(1,(dist-400)/1600));
     const cellTC = ref.tc + (estTemp(cLat) - estTemp(ref.lat));   // 지점 평가와 동일한 규칙
-    const m={...ref, lat:cLat, tc:cellTC, tempC:cellTC, freecool:tempScore(cellTC),
+    const m={...ref, lat:cLat, tc:cellTC,
       netSpeed:Math.round(ref.netSpeed*(1-rem*0.55)),
       outage:Math.round(ref.outage*(1+rem*0.9)),
       landPrice:Math.round(Math.max(50, ref.landPrice*(1-rem*0.35)))};
+    setTempC(m, cellTC);
     gridCells.push({bounds:[[lat,lng],[lat+LA,lng+LO]],m});
   }
   return gridCells;
@@ -1682,8 +1695,6 @@ function whyHere(x){
 
 const mpanel=document.getElementById('mpanel'), mpanelIn=document.getElementById('mpanelIn');
 let probeMarker=null;
-function estTemp(lat){ return 30 - Math.abs(lat)*0.62; }
-function tempScore(t){ return Math.round(Math.max(5,Math.min(100,100-(t+5)*(92/35)))); }
 
 function closePanel(){
   if(activeId!==null){ document.getElementById(`mk-${activeId}`)?.classList.remove('selected'); activeId=null; }
@@ -1706,7 +1717,7 @@ function siteEval(s){
     s._est=s._ref.tc + (estTemp(s.lat) - estTemp(s._ref.lat));
   }
   const ref=s._ref, est=s._est;
-  const raw={...ref, lat:s.lat, tempC:est, freecool:tempScore(est)};
+  const raw={...ref, lat:s.lat}; setTempC(raw, est);
   const adj=adjustedRaw(raw);
   const m={}; FACTORS.forEach(f=>m[f.key]=factorScore(adj,f));
   const tw=totalWeight()||1;
@@ -1834,7 +1845,7 @@ async function evalPoint(lat,lng){
     ? clim.annualMean
     : ref.tc + (estTemp(lat) - estTemp(ref.lat));
   const rem=Math.max(0,Math.min(1,(dist-400)/1600));
-  const raw={...ref, lat, tempC:est, freecool:tempScore(est)};
+  const raw={...ref, lat}; setTempC(raw, est);
   raw.netSpeed  = Math.round(raw.netSpeed*(1-rem*0.55));
   raw.outage    = Math.round(raw.outage*(1+rem*0.9));
   raw.landPrice = Math.round(Math.max(50, raw.landPrice*(1-rem*0.35)));
@@ -2116,8 +2127,7 @@ async function fetchLive(){
 }
 function applyTemp(){
   DATA.forEach(c=>{
-    c.tempC = (liveOn&&typeof c.tempLiveC==='number') ? c.tempLiveC : c.tempBase;
-    c.freecool = Math.max(0, Math.min(100, tempScore(c.tempC)));
+    setTempC(c, (liveOn&&typeof c.tempLiveC==='number') ? c.tempLiveC : c.tempBase);
   });
 }
 function setLive(on){
@@ -2471,7 +2481,13 @@ function renderBreakdown(){
 }
 
 const dataStatus = {};
-FKEYS.forEach(k=>{ dataStatus[k]={status:'est', src:SOURCES[k].n, note:SOURCES[k].d+' (학습용 추정값)'}; });
+FKEYS.forEach(k=>{
+  const n=RANKED_SET.filter(c=>c._given.includes(k)).length;
+  dataStatus[k] = n>0
+    ? {status:'real', src:'직접 입력한 실측값',
+       note: n===RANKED_SET.length ? `${n}개국 모두 실측값 입력` : `${n}/${RANKED_SET.length}개국 실측값 입력 — 나머지는 학습용 추정값`}
+    : {status:'est', src:SOURCES[k].n, note:SOURCES[k].d+' (학습용 추정값)'};
+});
 dataStatus.tempC = {status:'est', src:'문헌 근사치', note:'대표 지점 연평균 기온(°C) — 아래 버튼으로 실측 교체 가능'};
 
 async function fetchAnnualTemps(){
@@ -2501,8 +2517,7 @@ async function fetchAnnualTemps(){
         const mean=ok.reduce((a,b)=>a+b,0)/ok.length;
         const c=part[k];
         if(c){
-          c.tc=+mean.toFixed(1); c.temp=tempScore(c.tc);
-          c.tempC=c.tc; c.freecool=Math.max(0,Math.min(100,c.temp));
+          c.tc=+mean.toFixed(1); setTempC(c, c.tc);
           applied++;
         }
       });
@@ -2515,8 +2530,7 @@ async function fetchAnnualTemps(){
     const src=RANKED_SET.find(x=>x.n===c._parent);
     if(!src) return;
     c.tc = src.tc + (estTemp(c.lat) - estTemp(src.lat));
-    c.temp = tempScore(c.tc);
-    c.tempC = c.tc; c.freecool = Math.max(0,Math.min(100,c.temp));
+    setTempC(c, c.tc);
   });
   DATA.forEach(c=>{ c.tempBase = c.tempC; });
   return {applied, totalBatches, failedBatches};
@@ -2572,7 +2586,8 @@ function renderDataPanel(state){
       }).join('')}
     </div>
     <div class="ds-foot">16개 지표 중 연평균 기온만 무료 API(Open-Meteo)로 실측 연동이 가능합니다.
-      나머지는 무료 공개 API가 없어 문헌·보고서를 참고한 학습용 추정값을 유지합니다.</div>`;
+      나머지는 무료 공개 API가 없어, 조사한 실측값을 data/countries.js 의 나라 항목에 직접 적으면
+      그 값이 쓰이고 여기에 "실측 연동"으로 표시됩니다. 적지 않은 값은 학습용 추정값입니다.</div>`;
   const btn=$('syncBtn');
   if(btn && state!=='loading') btn.onclick=syncRealData;
 }
